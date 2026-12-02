@@ -1,0 +1,12 @@
+{
+  "appId": "in.entrecon.app",
+  "appName": "Entrecon",
+  "webDir": "www",
+  "backgroundColor": "#0B0B0F",
+  "android": { "allowMixedContent": false },
+  "ios": { "contentInset": "always", "backgroundColor": "#0B0B0F" },
+  "plugins": {
+    "SplashScreen": { "launchShowDuration": 800, "backgroundColor": "#0B0B0F", "showSpinner": false },
+    "StatusBar": { "style": "DARK", "backgroundColor": "#0B0B0F", "overlaysWebView": false }
+  }
+}

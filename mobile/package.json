@@ -1,0 +1,23 @@
+{
+  "name": "entrecon-mobile",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Entrecon 3.0 Android and iOS apps (Capacitor). The app bundles the web app and talks to your server.",
+  "scripts": {
+    "build": "node scripts/build-www.js",
+    "android": "npm run build && npx cap sync android && npx cap open android",
+    "ios": "npm run build && npx cap sync ios && npx cap open ios",
+    "sync": "npm run build && npx cap sync"
+  },
+  "dependencies": {
+    "@capacitor/android": "^7.0.0",
+    "@capacitor/app": "^7.0.0",
+    "@capacitor/core": "^7.0.0",
+    "@capacitor/ios": "^7.0.0",
+    "@capacitor/splash-screen": "^7.0.0",
+    "@capacitor/status-bar": "^7.0.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^7.0.0"
+  }
+}

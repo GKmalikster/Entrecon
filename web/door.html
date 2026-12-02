@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0B0B0F">
+<title>Door check-in · Entrecon 3.0</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<script src="config.js"></script>
+<style>
+  :root{--bg:#0B0B0F;--card:#17171D;--line:#2A2A33;--y:#F2E94E;--ok:#34D399;--bad:#F87171;--warn:#FBBF24;--mut:#9A9AA6}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:#fff;font:16px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;min-height:100vh;display:flex;flex-direction:column}
+  header{display:flex;justify-content:space-between;align-items:center;padding:14px 18px;padding-top:max(14px,env(safe-area-inset-top));border-bottom:1px solid var(--line)}
+  header b{letter-spacing:.2em;font-size:15px}
+  header span{color:var(--mut);font-size:14px}
+  main{flex:1;display:flex;flex-direction:column;gap:14px;padding:16px;max-width:520px;width:100%;margin:0 auto}
+  .cam{position:relative;border-radius:20px;overflow:hidden;background:#000;aspect-ratio:1/1;border:1px solid var(--line)}
+  .cam video{width:100%;height:100%;object-fit:cover}
+  .cam i{position:absolute;inset:18%;border:3px solid var(--y);border-radius:18px;box-shadow:0 0 0 999px rgba(0,0,0,.35)}
+  .cam p{position:absolute;inset:auto 0 12px;text-align:center;margin:0;color:#ddd;font-size:14px}
+  .res{border-radius:18px;padding:18px;border:1px solid var(--line);background:var(--card);min-height:110px}
+  .res.ok{border-color:var(--ok);background:rgba(52,211,153,.1)}
+  .res.bad{border-color:var(--bad);background:rgba(248,113,113,.1)}
+  .res.warn{border-color:var(--warn);background:rgba(251,191,36,.1)}
+  .res h2{margin:0 0 4px;font-size:24px}
+  .res p{margin:0;color:#ddd}
+  .res small{display:block;margin-top:6px;color:var(--mut)}
+  form{display:flex;gap:8px}
+  input{flex:1;min-height:48px;border-radius:12px;border:1px solid var(--line);background:#111116;color:#fff;padding:0 14px;font:inherit;text-transform:uppercase}
+  button{min-height:48px;border-radius:999px;border:0;background:var(--y);color:#0B0B0F;font-weight:700;padding:0 20px;font:inherit;font-weight:700;cursor:pointer}
+  button.g{background:transparent;color:#fff;border:1px solid var(--line)}
+  .row{display:flex;gap:8px;flex-wrap:wrap}
+  .msg{color:var(--mut);text-align:center;padding:30px 10px}
+  a{color:var(--y)}
+</style>
+</head>
+<body>
+<header><b>ENTRECON</b><span id="count">Door check-in</span></header>
+<main id="app"><p class="msg">Loading…</p></main>
+<script src="vendor/jsQR.js"></script>
+<script>
+(function(){
+  var CFG = window.ENTRECON_CFG || {}, API = String(CFG.api || '/api').replace(/\/$/, ''), app = document.getElementById('app');
+  var tok = ''; try { tok = localStorage.getItem('entrecon3-token') || ''; } catch(e){}
+  function call(m, p, b){ return fetch(API + p, {method:m, headers:{'Content-Type':'application/json', Authorization:'Bearer ' + tok}, body:b ? JSON.stringify(b) : undefined}).then(function(r){ return r.json().then(function(j){ if (!r.ok){ var e = new Error(j.error || 'Error'); e.status = r.status; throw e; } return j; }); }); }
+  function esc(s){ return String(s || '').replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
+  if (!tok){ app.innerHTML = '<p class="msg">Sign in to My Entrecon with a door-team account first.<br><br><a href="index.html#me">Go to sign in</a></p>'; return; }
+  function stats(){ call('GET', '/admin/checkin/stats').then(function(s){ document.getElementById('count').textContent = s.inside + ' in · ' + s.expected + ' expected'; }, function(e){ if (e.status === 403) app.innerHTML = '<p class="msg">This account isn’t on the door team. Ask an organiser to add your email.</p>'; }); }
+  app.innerHTML = '<div class="cam"><video id="v" playsinline muted></video><i></i><p id="camMsg">Point the camera at the QR code</p></div>' +
+    '<div class="res" id="res" aria-live="assertive"><p>Ready to scan.</p></div>' +
+    '<form id="man"><input id="pid" placeholder="Or type the pass ID, e.g. EC3-ABC123-1" autocomplete="off" aria-label="Pass ID"><button type="submit">Check</button></form>';
+  stats(); setInterval(stats, 20000);
+  var res = document.getElementById('res'), busy = false, last = '', lastAt = 0;
+  function show(r){
+    var cls = r.ok ? 'ok' : (r.result === 'already' || r.result === 'confirm') ? 'warn' : 'bad', p = r.pass || {};
+    res.className = 'res ' + cls;
+    res.innerHTML = '<h2>' + (r.ok ? '✓ ' + esc(p.name || 'Welcome') : r.result === 'confirm' ? esc(p.name || p.id) : r.result === 'already' ? 'Already inside' : 'Not valid') + '</h2><p>' + esc(r.message) + '</p>' + (p.tier ? '<small>' + esc(p.tier) + ' pass · ' + esc(p.id) + '</small>' : '') +
+      (r.result === 'confirm' ? '<div class="row" style="margin-top:12px"><button type="button" id="cf">Let them in</button><button type="button" class="g" id="cx">Cancel</button></div>' : '');
+    if (navigator.vibrate) navigator.vibrate(r.ok ? 60 : [80, 60, 80]);
+    if (r.result === 'confirm'){ document.getElementById('cf').onclick = function(){ check(p.id, true); }; document.getElementById('cx').onclick = function(){ res.className = 'res'; res.innerHTML = '<p>Ready to scan.</p>'; }; }
+    stats();
+  }
+  function check(code, manual){ if (busy) return; busy = true;
+    call('POST', '/admin/checkin', {code:code, manual:!!manual}).then(function(r){ busy = false; show(r); }, function(e){ busy = false; show({ok:false, result:'error', message:e.message}); }); }
+  document.getElementById('man').onsubmit = function(e){ e.preventDefault(); var v = document.getElementById('pid').value.trim(); if (v) check(v.toUpperCase(), false); };
+  // camera: BarcodeDetector where available, jsQR otherwise
+  var video = document.getElementById('v'), canvas = document.createElement('canvas'), ctx = canvas.getContext('2d', {willReadFrequently:true}), det = null;
+  if ('BarcodeDetector' in window) try { det = new BarcodeDetector({formats:['qr_code']}); } catch(e){}
+  function seen(text){ var now = Date.now(); if (!text || (text === last && now - lastAt < 4000)) return; last = text; lastAt = now; check(text, false); }
+  function tick(){
+    if (video.readyState >= 2 && !busy){
+      if (det) det.detect(video).then(function(c){ if (c[0]) seen(c[0].rawValue); }).catch(function(){});
+      else if (window.jsQR){ var w = canvas.width = Math.min(640, video.videoWidth), h = canvas.height = Math.round(w * video.videoHeight / video.videoWidth); ctx.drawImage(video, 0, 0, w, h); var c = jsQR(ctx.getImageData(0, 0, w, h).data, w, h, {inversionAttempts:'dontInvert'}); if (c) seen(c.data); }
+    }
+    setTimeout(tick, det ? 250 : 350);
+  }
+  if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia)
+    navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}, audio:false}).then(function(s){ video.srcObject = s; video.play(); tick(); }, function(){ document.getElementById('camMsg').textContent = 'Camera blocked. Allow camera access, or type the pass ID below.'; });
+  else document.getElementById('camMsg').textContent = 'No camera here. Type the pass ID below.';
+})();
+</script>
+</body>
+</html>

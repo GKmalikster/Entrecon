@@ -1,0 +1,17 @@
+# Run everything on your laptop: docker compose up  →  http://localhost:8080
+services:
+  db:
+    image: postgres:16-alpine
+    environment: { POSTGRES_PASSWORD: entrecon, POSTGRES_DB: entrecon }
+    volumes: [ "pgdata:/var/lib/postgresql/data" ]
+  app:
+    build: .
+    ports: [ "8080:8080" ]
+    depends_on: [ db ]
+    environment:
+      NODE_ENV: development
+      DATABASE_URL: postgres://postgres:entrecon@db:5432/entrecon
+      PUBLIC_URL: http://localhost:8080
+      ADMIN_EMAILS: admin@entrecon.in
+      SHOW_CODES: "1"
+volumes: { pgdata: {} }
