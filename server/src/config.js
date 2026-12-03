@@ -3,18 +3,20 @@ require('dotenv').config();
 const list = (v) => String(v || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
 const prod = process.env.NODE_ENV === 'production';
 
+const vercel = !!process.env.VERCEL;
 const C = {
   prod,
+  vercel,
   port: parseInt(process.env.PORT, 10) || 8080,
-  publicUrl: (process.env.PUBLIC_URL || 'http://localhost:8080').replace(/\/$/, ''),
-  databaseUrl: process.env.DATABASE_URL || 'postgres://postgres@localhost:5432/entrecon',
-  dbSsl: /^(1|true|require)$/i.test(process.env.DATABASE_SSL || ''),
+  publicUrl: (process.env.PUBLIC_URL || (process.env.VERCEL_PROJECT_PRODUCTION_URL ? 'https://' + process.env.VERCEL_PROJECT_PRODUCTION_URL : 'http://localhost:8080')).replace(/\/$/, ''),
+  databaseUrl: process.env.DATABASE_URL || process.env.POSTGRES_URL || 'postgres://postgres@localhost:5432/entrecon',
+  dbSsl: /^(1|true|require)$/i.test(process.env.DATABASE_SSL || '') || /neon\.tech|sslmode=require/.test(process.env.DATABASE_URL || process.env.POSTGRES_URL || ''),
   secret: process.env.APP_SECRET || (prod ? '' : 'dev-secret-change-me'),
   // Login codes are shown on screen only when this is on. Never on in production.
   showCodes: !prod && !/^(0|false)$/i.test(process.env.SHOW_CODES || '1'),
   adminEmails: list(process.env.ADMIN_EMAILS),
   staffEmails: list(process.env.STAFF_EMAILS),
-  corsOrigins: list(process.env.CORS_ORIGINS).concat(['capacitor://localhost', 'https://localhost', 'http://localhost']),
+  corsOrigins: list(process.env.CORS_ORIGINS).concat(process.env.VERCEL_URL ? ['https://' + process.env.VERCEL_URL] : []).concat(['capacitor://localhost', 'https://localhost', 'http://localhost']),
   codes: { partner: (process.env.PARTNER_CODE || 'PTR-2027').toUpperCase(), expert: (process.env.EXPERT_CODE || 'EXP-2027').toUpperCase() },
   partnerComps: parseInt(process.env.PARTNER_COMP_PASSES, 10) || 4,
   razorpay: {
@@ -26,8 +28,11 @@ const C = {
   google: { clientId: process.env.GOOGLE_CLIENT_ID || '' },
   smtp: { url: process.env.SMTP_URL || '', from: process.env.MAIL_FROM || 'Entrecon <hello@entrecon.in>' },
   sms: { msg91Key: process.env.MSG91_AUTH_KEY || '', msg91Template: process.env.MSG91_OTP_TEMPLATE_ID || '' },
+  // Decks: on disk by default; inside the database on Vercel (no disk there, 4.5 MB request limit).
+  fileStorage: (process.env.FILE_STORAGE || (vercel ? 'db' : 'disk')).toLowerCase(),
+  uploadMaxMb: parseInt(process.env.UPLOAD_MAX_MB, 10) || (vercel ? 4 : 30),
   uploadDir: process.env.UPLOAD_DIR || require('path').join(__dirname, '..', 'uploads'),
-  webDir: process.env.WEB_DIR || require('path').join(__dirname, '..', '..', 'web'),
+  webDir: process.env.WEB_DIR || require('path').join(__dirname, '..', '..', 'public'),
   seller: {
     name: process.env.SELLER_NAME || 'Entrecon India',
     gstin: process.env.SELLER_GSTIN || '',
@@ -37,5 +42,11 @@ const C = {
   },
 };
 C.payLive = !!(C.razorpay.keyId && C.razorpay.keySecret);
-if (prod && (!C.secret || C.secret.length < 32)) throw new Error('Set APP_SECRET to a random string of at least 32 characters.');
+// SHOW_CODES=1 can show login codes on a hosted test site, but never once real payments are switched on.
+if (prod && /^(1|true)$/i.test(process.env.SHOW_CODES || '') && !C.payLive) C.showCodes = true;
+// Setup problems are reported clearly instead of crashing the server.
+C.setupErrors = [];
+if (prod && (!C.secret || C.secret.length < 32)) C.setupErrors.push('APP_SECRET is missing or shorter than 32 characters. Add a long random value in your hosting settings, then redeploy.');
+if (!process.env.DATABASE_URL && !process.env.POSTGRES_URL && (prod || vercel)) C.setupErrors.push('DATABASE_URL is missing. Connect a PostgreSQL database (on Vercel: Storage tab → Neon), then redeploy.');
+if (C.setupErrors.length) { console.error('SETUP PROBLEM:\n- ' + C.setupErrors.join('\n- ')); if (!C.secret) C.secret = require('crypto').randomBytes(32).toString('hex'); }
 module.exports = C;

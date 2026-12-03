@@ -5,7 +5,7 @@
   "description": "Entrecon 3.0. This root package is used by Vercel; Render and Docker use server/.",
   "main": "app.js",
   "engines": {
-    "node": ">=20"
+    "node": "22.x"
   },
   "scripts": {
     "start": "node server/src/index.js"
