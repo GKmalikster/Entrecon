@@ -5,7 +5,7 @@ const helmet = require('helmet');
 const cors = require('cors');
 const compression = require('compression');
 const C = require('./config');
-const migrate = require('./migrate');
+const migrate = require('./setup-db');
 const auth = require('./auth');
 const payments = require('./routes/payments');
 
