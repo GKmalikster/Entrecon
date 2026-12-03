@@ -1,0 +1,7 @@
+mobile
+server/node_modules
+server/uploads
+server/test
+Dockerfile
+docker-compose.yml
+render.yaml
