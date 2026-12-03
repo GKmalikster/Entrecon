@@ -4,3 +4,4 @@ server/uploads/
 mobile/www/
 mobile/android/app/build/
 mobile/ios/App/Pods/
+.vercel/

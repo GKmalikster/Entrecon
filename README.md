@@ -4,7 +4,7 @@ The same website you've been testing, now backed by a real server and database, 
 
 ```
 server/   Node.js API + PostgreSQL (accounts, roles, payments, passes, check-in, organiser tools)
-web/      The website and web app (served by the server; also bundled into the mobile apps)
+public/   The website and web app (served by the server; also bundled into the mobile apps)
 mobile/   Capacitor project → Android (Play Store) and iOS (App Store) apps
 ```
 
@@ -54,6 +54,27 @@ Point your domain (for example `app.entrecon.in`) at the service and set `PUBLIC
 4. **Razorpay**: complete KYC. Put the live keys in the environment. Add the webhook URL `https://YOUR-DOMAIN/api/payments/webhook` with the events `payment.captured` and `refund.processed`.
 5. **Tax details**: seller GSTIN, registered address and bank details (SELLER_*, BANK_*). Ask your CA to confirm the GST treatment (place of supply is set to Uttar Pradesh for event passes).
 6. **Database backups**: managed Postgres backs up daily. Check that it's switched on.
+
+## Test on Vercel (free while testing)
+
+The same code also runs on Vercel, so you can keep a test site there while the live site runs on Render.
+On Vercel, pitch decks are stored inside the database and limited to 4 MB, because Vercel has no disk and caps uploads.
+Vercel's free Hobby plan is for non-commercial use, so use it for testing only and sell real passes from Render (or Vercel Pro).
+
+1. **Database:** create a free project at neon.com (Singapore region) and copy its connection string.
+   You can also add Neon from the Vercel project's Storage tab, which fills in DATABASE_URL for you.
+2. **Import:** vercel.com/new → import GKmalikster/Entrecon. Framework is detected as Express. Leave build settings as they are.
+3. **Environment variables** (Settings → Environment Variables):
+   - `DATABASE_URL` — the Neon connection string (skip if you added Neon from the Storage tab)
+   - `APP_SECRET` — any random text of 40+ characters
+   - `ADMIN_EMAILS` — your email
+   - `SHOW_CODES` = `1` — shows login codes on screen while testing (ignored once Razorpay keys are added)
+   - optional: `SMTP_URL`, `MAIL_FROM` to email codes instead
+4. **Deploy.** The tables are created on the first visit. Open `https://<your-project>.vercel.app/#me` and sign up with your admin email.
+
+Every push to `master` redeploys both Vercel and Render.
+
+The website lives in `public/` (Vercel serves that folder directly; Render, Docker and the mobile apps use the same folder).
 
 ## Mobile apps
 
