@@ -3,8 +3,8 @@
 const TIERS = {
   student:   { name: 'Student',     price: 999,   event: true,  circleMonths: 1 },
   explorer:  { name: 'Explorer',    price: 2999,  event: true,  circleMonths: 3 },
-  founder:   { name: 'Founder',     price: 7999,  event: true,  circleMonths: 6 },
-  allaccess: { name: 'All-access',  price: 14999, event: true,  circleMonths: 12 },
+  founder:   { name: 'Founder',     price: 4999,  event: true,  circleMonths: 6 },
+  allaccess: { name: 'All-access',  price: 9999,  event: true,  circleMonths: 12 },
   investor:  { name: 'Investor',    price: 0,     event: true,  circleMonths: 12, apply: true },
   circle:    { name: 'Circle only', price: 4999,  event: false, circleMonths: 12 },
 };

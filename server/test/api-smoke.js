@@ -42,8 +42,8 @@ async function login(email) { const s = await call(null, 'POST', '/auth/start', 
   const b = await login(E('buyer'));
   const cart = { tier: 'founder', qty: 3, ext: false, coupon: 'ENT-ASHA-AB12', buyer: { name: 'Bina Buyer', email: E('buyer'), phone: '9876500003' }, bill: { gst: false, state: '09' }, attendees: [{ name: 'Bina Buyer', email: E('buyer') }, { name: 'Friend One', email: E('friend') }, {}] };
   const o = await call(b, 'POST', '/payments/order', { kind: 'cart', payload: cart });
-  // 7999*3 = 23997; team -2400 = 21597; referral 10% -2160 = 19437; +18% = 22935.66
-  ok('server price incl. referral + team discount = 22935.66', o.amount === 2293566);
+  // 4999*3 = 14997; team -1500 = 13497; referral 10% -1350 = 12147; +18% = 14333.46
+  ok('server price incl. referral + team discount = 14333.46', o.amount === 1433346);
   const pc = await call(b, 'POST', '/payments/test-confirm', { orderId: o.orderId }); ok('test payment confirmed with invoice', pc.ok && /^EC\/\d\d-\d\d\/\d{4}$/.test(pc.invoice));
   st = await call(b, 'GET', '/me/state'); ok('buyer has 1 order, 3 passes with QR', st.me.workspace.orders.length === 1 && st.me.workspace.tix.length === 3 && /^ECP\./.test(st.me.workspace.tix[0].qr));
   const fr = await login(E('friend'));
