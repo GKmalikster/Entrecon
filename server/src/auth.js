@@ -6,6 +6,8 @@ const C = require('./config');
 const { q, one, tx } = require('./db');
 const { sha, hmac, safeEq, lower, EMAIL, mobile10, h, bad } = require('./util');
 const { sendMail, sendSms, esc } = require('./messaging');
+const S = require('./settings');
+const showCodes = async () => C.showCodes && !(await S.gateway()).live;   // never once real payments are on
 
 const SESSION_DAYS = 60;
 
@@ -22,6 +24,7 @@ function auth(required = true) {
     const m = /^Bearer (.+)$/.exec(req.get('authorization') || '');
     if (m) {
       const row = await one(`SELECT s.token_hash, s.verified, u.* FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = $1 AND s.expires_at > now()`, [sha(m[1])]);
+      if (row && row.blocked) throw bad('This account has been suspended. Contact the Entrecon team.', 403);
       if (row) {
         req.sess = { hash: row.token_hash, verified: row.verified }; delete row.token_hash; req.user = row;
         q('UPDATE sessions SET last_seen = now() WHERE token_hash = $1', [req.sess.hash]).catch(() => {});
@@ -44,7 +47,7 @@ async function issueCode(channel, target, purpose, userId) {
   await q(`INSERT INTO otps (channel, target, purpose, user_id, code_hash, expires_at) VALUES ($1,$2,$3,$4,$5, now() + interval '10 minutes')`, [channel, target, purpose, userId || null, codeHash(target, code)]);
   if (channel === 'email') await sendMail(target, `${code} is your Entrecon code`, 'Your sign-in code', `Use this code to continue: <b style="font-size:24px;letter-spacing:4px;color:#F2E94E">${esc(code)}</b><br><br>It expires in 10 minutes. If you didn’t ask for it, ignore this email.`);
   else await sendSms(target, code);
-  return C.showCodes ? { sent: true, devCode: code } : { sent: true };
+  return (await showCodes()) ? { sent: true, devCode: code } : { sent: true };
 }
 async function checkCode(target, purpose, code) {
   const row = await one(`SELECT * FROM otps WHERE target = $1 AND purpose = $2 AND used_at IS NULL ORDER BY created_at DESC LIMIT 1`, [target, purpose]);
@@ -68,6 +71,7 @@ async function findOrCreate(email, via, name) {
     const upd = { verified: !u.email_verified, admin: C.adminEmails.includes(email) && !u.is_admin, staff: C.staffEmails.includes(email) && !u.is_staff };
     if (upd.verified || upd.admin || upd.staff) u = await one('UPDATE users SET email_verified = true, is_admin = is_admin OR $2, is_staff = is_staff OR $3 WHERE id = $1 RETURNING *', [u.id, C.adminEmails.includes(email), C.staffEmails.includes(email)]);
   }
+  if (u.blocked) throw bad('This account has been suspended. Contact the Entrecon team.', 403);
   return { user: u, isNew };
 }
 
@@ -110,12 +114,13 @@ router.post('/recover/start', h(async (req, res) => {
   const m = mobile10(req.body.mobile);
   if (m.length !== 10) throw bad('Enter the 10-digit mobile number on your account.');
   const u = await one('SELECT id FROM users WHERE mobile = $1 AND mobile_verified ORDER BY updated_at DESC LIMIT 1', [m]);
-  if (!u) return res.json(C.showCodes ? { sent: false, unknown: true } : { sent: true }); // don't reveal which numbers exist in production
+  if (!u) return res.json((await showCodes()) ? { sent: false, unknown: true } : { sent: true }); // don't reveal which numbers exist in production
   res.json(await issueCode('sms', m, 'recover', u.id));
 }));
 router.post('/recover/verify', h(async (req, res) => {
   const m = mobile10(req.body.mobile);
   const row = await checkCode(m, 'recover', req.body.code);
+  if ((await one('SELECT blocked FROM users WHERE id = $1', [row.user_id]) || {}).blocked) throw bad('This account has been suspended. Contact the Entrecon team.', 403);
   res.json({ token: await createSession(row.user_id, true, req.get('user-agent')) });
 }));
 
@@ -159,4 +164,4 @@ router.post('/email/verify', auth(), h(async (req, res) => {
   res.json({ ok: true, email });
 }));
 
-module.exports = { router, auth, adminOnly, staffOnly, verifiedOnly, createSession, findOrCreate };
+module.exports = { router, auth, adminOnly, staffOnly, verifiedOnly, createSession, findOrCreate, showCodes };

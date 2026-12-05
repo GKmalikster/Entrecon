@@ -21,7 +21,8 @@ if (C.vercel) {
     for (const k of ['send', 'json', 'status', 'redirect']) if (Object.prototype.hasOwnProperty.call(res, k)) delete res[k];
     if (!(pre && pre.get)) return next();
     delete req.body;
-    if (req.method === 'GET' || req.method === 'HEAD') return next();
+    // The platform has already consumed the stream, so a body parser waiting on it would hang.
+    if (req.method === 'GET' || req.method === 'HEAD') { req._body = true; req.body = {}; return next(); }
     const chunks = [];
     req.on('data', (d) => chunks.push(d));
     req.on('error', next);
@@ -76,14 +77,18 @@ app.use('/api/payments', payments.router);
 app.use('/api/me', require('./routes/me'));
 app.use('/api/files', require('./routes/files'));
 app.use('/api/admin', require('./routes/admin'));
+app.use('/api/admin', require('./routes/console'));
+app.use('/api', require('./routes/site'));
 app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
 
 // Settings the web app reads at start-up. Its presence switches the app from demo mode to live mode.
-app.get('/config.js', (req, res) => {
-  const cfg = { api: '/api', rzpKey: C.razorpay.keyId, google: C.google.clientId, showCodes: C.showCodes,
+app.get('/config.js', require('./util').h(async (req, res) => {
+  let g = { keyId: C.razorpay.keyId }, codes = C.showCodes;
+  if (!C.setupErrors.length) { try { await migrate.ensure(); g = await require('./settings').gateway(); codes = await auth.showCodes(); } catch (e) { console.error('config.js', e.message); } }
+  const cfg = { api: '/api', rzpKey: g.keyId || '', google: C.google.clientId, showCodes: codes,
     seller: { name: C.seller.name, gstin: C.seller.gstin, bank: C.seller.bankName, ifsc: C.seller.bankIfsc, account: C.seller.bankAccount } };
   res.type('application/javascript').set('Cache-Control', 'no-store').send(`window.ENTRECON_CFG=${JSON.stringify(cfg)};`);
-});
+}));
 
 // The web app (same files the mobile apps bundle).
 app.use(express.static(C.webDir, {
@@ -93,6 +98,7 @@ app.use(express.static(C.webDir, {
   },
 }));
 app.get('/door', (req, res) => res.sendFile(path.join(C.webDir, 'door.html')));
+app.get('/admin', (req, res) => res.sendFile(path.join(C.webDir, 'admin.html')));
 
 // Errors: friendly message, no stack traces to the browser.
 app.use((err, req, res, next) => { // eslint-disable-line no-unused-vars

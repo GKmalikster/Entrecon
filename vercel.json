@@ -8,6 +8,10 @@
     {
       "source": "/door",
       "destination": "/door.html"
+    },
+    {
+      "source": "/admin",
+      "destination": "/admin.html"
     }
   ],
   "headers": [

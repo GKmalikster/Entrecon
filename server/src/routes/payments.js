@@ -9,7 +9,8 @@ const { priceCart, priceUpgrade, refundPercent, TIERS } = require('../pricing');
 const { auth, createSession, findOrCreate } = require('../auth');
 const { notify, sendMail, esc } = require('../messaging');
 
-const rzp = C.payLive ? new (require('razorpay'))({ key_id: C.razorpay.keyId, key_secret: C.razorpay.keySecret }) : null;
+const S = require('../settings');
+const cfgNow = async () => ({ tiers: await S.tiers(), coupons: await S.coupons() });
 const router = express.Router();
 
 const refOk = (buyerEmail) => async (code) => {
@@ -19,7 +20,7 @@ const refOk = (buyerEmail) => async (code) => {
 async function price(cart) {
   const code = String(cart.coupon || '').trim().toUpperCase();
   const ok = code ? await refOk((cart.buyer || {}).email)(code) : false;
-  return priceCart(cart, () => ok);
+  return priceCart(cart, () => ok, await cfgNow());
 }
 function cleanCart(p) {
   p = p || {};
@@ -81,6 +82,8 @@ async function markPaid(orderId, payment) {
       const p = (await c.query('SELECT * FROM passes WHERE id = $1 FOR UPDATE', [pid])).rows[0];
       await c.query(`UPDATE passes SET tier = $2, log = log || $3::jsonb, updated_at = now() WHERE id = $1`, [pid, to, JSON.stringify([{ at: new Date().toISOString(), e: `Upgraded from ${TIERS[p.tier].name}` }])]);
     }
+    const code = (upd.pricing || {}).coupon;
+    if (code && upd.kind !== 'upgrade') await c.query('UPDATE coupons SET used = used + 1 WHERE code = $1', [code]);
     return { o: upd, fresh: o };
   });
   if (!order.already) {
@@ -94,6 +97,7 @@ async function markPaid(orderId, payment) {
 // ---- 1. create the order ----
 router.post('/order', auth(false), h(async (req, res) => {
   const kind = req.body.kind, p = req.body.payload || {};
+  const { rzp, keyId } = await S.gateway();
   let row, token = null, notice = '';
   if (kind === 'cart') {
     const cart = cleanCart(p);
@@ -110,7 +114,7 @@ router.post('/order', auth(false), h(async (req, res) => {
     if (!req.user) throw bad('Please sign in again.', 401);
     const pass = await one(`SELECT p.* FROM passes p JOIN orders o ON o.id = p.order_id WHERE p.id = $1 AND o.user_id = $2 AND p.status = 'active'`, [String(p.passId), req.user.id]);
     if (!pass) throw bad('Pass not found.');
-    const pr = priceUpgrade(pass.tier, String(p.to), pass.id);
+    const pr = priceUpgrade(pass.tier, String(p.to), pass.id, await cfgNow());
     const src = await one('SELECT payload FROM orders WHERE id = $1', [pass.order_id]);
     row = await one(`INSERT INTO orders (id, user_id, kind, status, tier, qty, amount_paise, pricing, payload, buyer_email) VALUES ($1,$2,'upgrade','created',$3,1,$4,$5,$6,$7) RETURNING *`,
       ['UPG-' + uid(6), req.user.id, String(p.to), Math.round(pr.total * 100), pr, { passId: pass.id, to: String(p.to), buyer: src.payload.buyer, bill: src.payload.bill }, req.user.email]);
@@ -122,16 +126,17 @@ router.post('/order', auth(false), h(async (req, res) => {
     razorpayOrderId = ro.id;
     await q('UPDATE orders SET razorpay_order_id = $2 WHERE id = $1', [row.id, ro.id]);
   }
-  res.json({ orderId: row.id, razorpayOrderId, amount: Number(row.amount_paise), currency: 'INR', keyId: C.razorpay.keyId, test: !rzp, token, notice });
+  res.json({ orderId: row.id, razorpayOrderId, amount: Number(row.amount_paise), currency: 'INR', keyId, test: !rzp, token, notice });
 }));
 
 // ---- 2. verify the checkout result ----
 router.post('/verify', auth(false), h(async (req, res) => {
   const { orderId, razorpay_order_id, razorpay_payment_id, razorpay_signature } = req.body;
+  const { rzp, keySecret } = await S.gateway();
   if (!rzp) throw bad('Payments are in test mode.');
   const o = await one('SELECT * FROM orders WHERE id = $1', [String(orderId)]);
   if (!o || o.razorpay_order_id !== razorpay_order_id) throw bad('Order not found.', 404);
-  if (!safeEq(hmac(C.razorpay.keySecret, `${razorpay_order_id}|${razorpay_payment_id}`), razorpay_signature)) throw bad('Payment could not be verified.');
+  if (!safeEq(hmac(keySecret, `${razorpay_order_id}|${razorpay_payment_id}`), razorpay_signature)) throw bad('Payment could not be verified.');
   let method = 'razorpay';
   try { method = (await rzp.payments.fetch(razorpay_payment_id)).method || method; } catch (e) { /* keep generic label */ }
   const paid = await markPaid(o.id, { id: razorpay_payment_id, method });
@@ -140,7 +145,7 @@ router.post('/verify', auth(false), h(async (req, res) => {
 
 // Test mode only (no Razorpay keys): the simulator in the browser confirms the payment.
 router.post('/test-confirm', auth(false), h(async (req, res) => {
-  if (rzp) throw bad('Not available with live payments.', 403);
+  if ((await S.gateway()).rzp) throw bad('Not available with live payments.', 403);
   const o = await one(`SELECT * FROM orders WHERE id = $1 AND status IN ('created','pending')`, [String(req.body.orderId)]);
   if (!o) throw bad('Order not found.', 404);
   if (req.body.fail) { await q(`UPDATE orders SET status = 'failed' WHERE id = $1 AND status = 'created'`, [o.id]); return res.json({ ok: false }); }
@@ -180,32 +185,43 @@ router.post('/apply', auth(false), h(async (req, res) => {
 }));
 
 // Cancel a pass and refund under the policy.
-router.post('/refund', auth(), h(async (req, res) => {
-  const pass = await one(`SELECT p.*, o.user_id, o.amount_paise, o.qty, o.payment_id, o.id AS oid FROM passes p JOIN orders o ON o.id = p.order_id WHERE p.id = $1 AND o.user_id = $2 AND o.status = 'paid' AND o.kind <> 'comp' AND p.status = 'active'`, [String(req.body.passId), req.user.id]);
+// Cancel a pass and refund it. Members get the policy percentage; organisers can choose any percentage.
+async function refundPass(passId, { ownerId = null, pct = null, by = null } = {}) {
+  const pass = await one(`SELECT p.*, o.user_id, o.amount_paise, o.qty, o.payment_id, o.id AS oid FROM passes p JOIN orders o ON o.id = p.order_id
+    WHERE p.id = $1 AND ($2::uuid IS NULL OR o.user_id = $2) AND o.status = 'paid' AND o.kind <> 'comp' AND p.status = 'active'`, [String(passId), ownerId]);
   if (!pass) throw bad('Pass not found or not refundable.');
-  if (pass.checked_in_at) throw bad('This pass has already been used.');
-  const pct = refundPercent();
-  if (!pct) throw bad('Refunds have closed. You can transfer the pass instead.');
+  if (pass.checked_in_at && ownerId) throw bad('This pass has already been used.');
+  if (pct === null) pct = refundPercent();
+  pct = Math.max(0, Math.min(100, Math.round(pct)));
+  if (!pct && ownerId) throw bad('Refunds have closed. You can transfer the pass instead.');
   const ups = await all(`SELECT amount_paise FROM orders WHERE kind = 'upgrade' AND status = 'paid' AND payload->>'passId' = $1`, [pass.id]);
   const share = Number(pass.amount_paise) / Math.max(1, pass.qty) + ups.reduce((s, u) => s + Number(u.amount_paise), 0);
   const amount = Math.round(share * pct / 100);
-  let rid = null, status = 'requested';
-  if (rzp && pass.payment_id && !/^pay_test_/.test(pass.payment_id)) {
+  const { rzp } = await S.gateway();
+  let rid = null, status = 'processed';
+  if (amount > 0 && rzp && pass.payment_id && /^pay_/.test(pass.payment_id) && !/^pay_test_/.test(pass.payment_id)) {
     const r = await rzp.payments.refund(pass.payment_id, { amount, notes: { pass: pass.id } });
-    rid = r.id;
-  } else status = 'processed';
+    rid = r.id; status = 'requested';
+  }
   await tx(async (c) => {
-    await c.query(`UPDATE passes SET status = 'cancelled', log = log || $2::jsonb, updated_at = now() WHERE id = $1`, [pass.id, JSON.stringify([{ at: new Date().toISOString(), e: 'Cancelled' }])]);
-    await c.query(`INSERT INTO refunds (id, order_id, pass_id, amount_paise, pct, status, razorpay_refund_id) VALUES ($1,$2,$3,$4,$5,$6,$7)`, ['rf_' + uid(10), pass.oid, pass.id, amount, pct, status, rid]);
+    await c.query(`UPDATE passes SET status = 'cancelled', log = log || $2::jsonb, updated_at = now() WHERE id = $1`, [pass.id, JSON.stringify([{ at: new Date().toISOString(), e: by ? 'Cancelled by the Entrecon team' : 'Cancelled' }])]);
+    if (amount > 0) await c.query(`INSERT INTO refunds (id, order_id, pass_id, amount_paise, pct, status, razorpay_refund_id) VALUES ($1,$2,$3,$4,$5,$6,$7)`, ['rf_' + uid(10), pass.oid, pass.id, amount, pct, status, rid]);
+    if (by) await c.query(`INSERT INTO audit (user_id, action, detail) VALUES ($1,'pass_refunded',$2)`, [by, { pass: pass.id, pct, amount: amount / 100 }]);
   });
-  res.json({ ok: true, amount: amount / 100, pct });
+  return { amount: amount / 100, pct, pass };
+}
+
+router.post('/refund', auth(), h(async (req, res) => {
+  const r = await refundPass(req.body.passId, { ownerId: req.user.id });
+  res.json({ ok: true, amount: r.amount, pct: r.pct });
 }));
 
 // ---- webhook (raw body; mounted before express.json in index.js) ----
 const webhook = h(async (req, res) => {
   const sig = req.get('x-razorpay-signature');
-  const raw = req.rawBody || req.body;   // rawBody is set when running on Vercel (see app.js)
-  if (!C.razorpay.webhookSecret || !sig || !Buffer.isBuffer(raw) || !safeEq(hmac(C.razorpay.webhookSecret, raw), sig)) return res.status(400).end();
+  const raw = req.rawBody || req.body;
+  const { webhookSecret } = await S.gateway();   // rawBody is set when running on Vercel (see app.js)
+  if (!webhookSecret || !sig || !Buffer.isBuffer(raw) || !safeEq(hmac(webhookSecret, raw), sig)) return res.status(400).end();
   const evt = JSON.parse(raw.toString('utf8'));
   const pay = evt.payload && evt.payload.payment && evt.payload.payment.entity;
   if (evt.event === 'payment.captured' && pay) {
@@ -219,4 +235,4 @@ const webhook = h(async (req, res) => {
   res.json({ ok: true });
 });
 
-module.exports = { router, webhook, markPaid };
+module.exports = { router, webhook, markPaid, refundPass };

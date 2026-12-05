@@ -26,9 +26,13 @@ function tax(items, pos) {
 }
 
 // cart: { tier, qty, ext, coupon, bill:{state} }  refOk(code) -> true if the referral code belongs to someone else
-function priceCart(cart, refOk = () => false) {
-  const t = TIERS[cart.tier];
-  if (!t) throw Object.assign(new Error('Unknown pass'), { status: 400 });
+// cfg: { tiers, coupons } from the admin console (settings.js); defaults are used without it.
+function priceCart(cart, refOk = () => false, cfg = {}) {
+  const T = cfg.tiers || TIERS, CP = cfg.coupons || COUPONS;
+  const t = T[cart.tier];
+  if (!t || t.hidden) throw Object.assign(new Error('Unknown pass'), { status: 400 });
+  if (t.soldOut) throw Object.assign(new Error(`${t.name} passes are sold out.`), { status: 400, expose: true });
+  if (t.salesOpen === false) throw Object.assign(new Error(`${t.name} passes are not on sale right now.`), { status: 400, expose: true });
   const q = (t.apply || !t.event) ? 1 : Math.max(1, Math.min(10, parseInt(cart.qty, 10) || 1));
   if (t.apply) return { tier: cart.tier, q: 1, items: [{ d: `${t.name} pass (application)`, q: 1, r: 0, a: 0 }], ...tax([{ a: 0 }], SELLER_STATE), apply: true };
   const items = [{ d: `${t.name} pass · Entrecon 3.0${t.event ? '' : ' (12 months)'}`, q, r: t.price, a: t.price * q }];
@@ -37,7 +41,7 @@ function priceCart(cart, refOk = () => false) {
   const gross = items.reduce((s, x) => s + x.a, 0);
   if (q >= 3) items.push({ d: 'Team discount (10%)', q: 1, r: 0, a: -Math.round(gross * 0.10), disc: 1 });
   const code = String(cart.coupon || '').trim().toUpperCase();
-  const c = COUPONS[code] || (REF_RE.test(code) && refOk(code) ? { pct: 10, label: 'Friend referral 10%' } : null);
+  const c = CP[code] || (REF_RE.test(code) && refOk(code) ? { pct: 10, label: 'Friend referral 10%' } : null);
   if (c) {
     const after = items.reduce((s, x) => s + x.a, 0);
     items.push({ d: `Code ${code} (${c.label})`, q: 1, r: 0, a: -Math.round(after * c.pct / 100), disc: 1 });
@@ -46,8 +50,9 @@ function priceCart(cart, refOk = () => false) {
   return { tier: cart.tier, q, ext, coupon: c ? code : '', items, ...tax(items, pos) };
 }
 
-function priceUpgrade(fromTier, toTier, passId) {
-  const a = TIERS[fromTier], b = TIERS[toTier];
+function priceUpgrade(fromTier, toTier, passId, cfg = {}) {
+  const T = cfg.tiers || TIERS;
+  const a = T[fromTier], b = T[toTier];
   if (!a || !b || b.apply || !b.event || b.price <= a.price) throw Object.assign(new Error('Not a valid upgrade'), { status: 400 });
   const diff = b.price - a.price;
   const items = [{ d: `Upgrade ${a.name} → ${b.name} (${passId})`, q: 1, r: diff, a: diff }];
