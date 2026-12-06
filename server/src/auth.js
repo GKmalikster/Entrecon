@@ -11,9 +11,9 @@ const showCodes = async () => C.showCodes && !(await S.gateway()).live;   // nev
 
 const SESSION_DAYS = 60;
 
-async function createSession(userId, verified, ua) {
+async function createSession(userId, verified, ua, daysOverride) {
   const token = crypto.randomBytes(32).toString('base64url');
-  const days = verified ? SESSION_DAYS : 2;
+  const days = daysOverride || (verified ? SESSION_DAYS : 2);
   await q('INSERT INTO sessions (token_hash, user_id, verified, user_agent, expires_at) VALUES ($1,$2,$3,$4, now() + ($5 || \' days\')::interval)', [sha(token), userId, verified, String(ua || '').slice(0, 200), String(days)]);
   return token;
 }
@@ -104,6 +104,36 @@ router.post('/google', h(async (req, res) => {
   res.json({ token: await createSession(user.id, true, req.get('user-agent')), isNew, name: p.name || '' });
 }));
 
+// ---- organiser login with an ID and password (admin console) ----
+// The password is set in the admin console (stored as a scrypt hash) or, until then,
+// from ADMIN_LOGIN_ID / ADMIN_PASSWORD in the hosting settings.
+const scrypt = (pw, salt) => new Promise((ok, no) => crypto.scrypt(String(pw), salt, 64, (e, k) => e ? no(e) : ok(k.toString('hex'))));
+async function adminLogin() {
+  const saved = await S.get('adminLogin', null);
+  if (saved && saved.hash) return { id: saved.id, source: 'admin', check: async (pw) => safeEq(await scrypt(pw, saved.salt), saved.hash) };
+  if (C.adminPassword) return { id: C.adminLoginId, source: 'env', check: async (pw) => safeEq(sha(String(pw)), sha(C.adminPassword)) };
+  return { id: C.adminLoginId, source: 'none', check: async () => false };
+}
+async function setAdminPassword(id, pw) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  await S.set('adminLogin', { id, salt, hash: await scrypt(pw, salt), at: new Date().toISOString() });
+}
+const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 8, skipSuccessfulRequests: true, standardHeaders: true, legacyHeaders: false,
+  message: { error: 'Too many wrong attempts. Try again in 15 minutes.' } });
+router.post('/admin-login', loginLimiter, h(async (req, res) => {
+  const L = await adminLogin();
+  if (L.source === 'none') throw bad('Password login isn’t set up yet. Add ADMIN_PASSWORD in your hosting settings, or sign in with your email code.', 400);
+  const id = lower(req.body.id), pw = String(req.body.password || '');
+  const good = (await L.check(pw)) && id === lower(L.id);
+  if (!good) { await new Promise((r) => setTimeout(r, 400)); throw bad('Wrong login ID or password.', 401); }
+  const email = C.adminEmails[0] || (lower(L.id).replace(/[^a-z0-9._-]/g, '') || 'admin') + '@organiser.entrecon';
+  const { user } = await findOrCreate(email, 'Admin password');
+  if (user.blocked) throw bad('This account has been suspended.', 403);
+  if (!user.is_admin) await q('UPDATE users SET is_admin = true WHERE id = $1', [user.id]);
+  await q(`INSERT INTO audit (user_id, action, detail) VALUES ($1,'admin_password_login',$2)`, [user.id, { ua: String(req.get('user-agent') || '').slice(0, 120) }]);
+  res.json({ token: await createSession(user.id, true, req.get('user-agent'), 7) });
+}));
+
 router.post('/logout', auth(false), h(async (req, res) => {
   if (req.sess) await q('DELETE FROM sessions WHERE token_hash = $1', [req.sess.hash]);
   res.json({ ok: true });
@@ -164,4 +194,4 @@ router.post('/email/verify', auth(), h(async (req, res) => {
   res.json({ ok: true, email });
 }));
 
-module.exports = { router, auth, adminOnly, staffOnly, verifiedOnly, createSession, findOrCreate, showCodes };
+module.exports = { router, auth, adminOnly, staffOnly, verifiedOnly, createSession, findOrCreate, showCodes, adminLogin, setAdminPassword };

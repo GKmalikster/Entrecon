@@ -6,7 +6,7 @@ const fs = require('fs');
 const C = require('../config');
 const { q, one, all, tx } = require('../db');
 const { h, bad, lower, EMAIL } = require('../util');
-const { auth, adminOnly } = require('../auth');
+const { auth, adminOnly, adminLogin, setAdminPassword } = require('../auth');
 const S = require('../settings');
 const { TIERS } = require('../pricing');
 const { refundPass } = require('./payments');
@@ -181,6 +181,7 @@ router.get('/settings', h(async (req, res) => {
     email: { configured: !!C.smtp.url, from: C.smtp.from }, sms: { configured: !!C.sms.msg91Key },
     admins: (await all('SELECT email, name FROM users WHERE is_admin ORDER BY email')), staff: (await all('SELECT email, name FROM users WHERE is_staff AND NOT is_admin ORDER BY email')),
     publicUrl: C.publicUrl, storage: C.fileStorage,
+    login: await (async () => { const L = await adminLogin(); return { id: L.id, source: L.source }; })(),
   });
 }));
 router.put('/settings/passes', h(async (req, res) => {
@@ -226,6 +227,17 @@ router.post('/settings/razorpay/test', h(async (req, res) => {
   catch (e) { res.json({ ok: false, mode: g.mode, message: 'Razorpay rejected the saved keys. Save new ones.' }); }
 }));
 
+router.put('/settings/login', h(async (req, res) => {
+  const id = String(req.body.id || '').trim(), pw = String(req.body.password || '');
+  if (!/^[A-Za-z0-9._@-]{3,60}$/.test(id)) throw bad('Login ID: 3–60 letters, numbers, dots, dashes or @.');
+  if (pw.length < 10) throw bad('Use a password of at least 10 characters.');
+  if (!/[A-Za-z]/.test(pw) || !/[0-9]/.test(pw)) throw bad('Use letters and at least one number in the password.');
+  const L = await adminLogin();
+  if (L.source !== 'none' && !(await L.check(String(req.body.current || '')))) throw bad('Your current password isn’t right.');
+  await setAdminPassword(id, pw);
+  await audit(req, 'admin_login_changed', { id });
+  res.json({ ok: true });
+}));
 router.get('/coupons', h(async (req, res) => res.json(await all('SELECT * FROM coupons ORDER BY created_at DESC'))));
 router.post('/coupons', h(async (req, res) => {
   const code = String(req.body.code || '').trim().toUpperCase(), pct = Math.round(+req.body.pct);

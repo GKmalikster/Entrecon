@@ -15,6 +15,8 @@ const C = {
   // Login codes are shown on screen only when this is on. Never on in production.
   showCodes: !prod && !/^(0|false)$/i.test(process.env.SHOW_CODES || '1'),
   adminEmails: list(process.env.ADMIN_EMAILS),
+  adminLoginId: String(process.env.ADMIN_LOGIN_ID || 'admin').trim(),
+  adminPassword: String(process.env.ADMIN_PASSWORD || ''),
   staffEmails: list(process.env.STAFF_EMAILS),
   corsOrigins: list(process.env.CORS_ORIGINS).concat(process.env.VERCEL_URL ? ['https://' + process.env.VERCEL_URL] : []).concat(['capacitor://localhost', 'https://localhost', 'http://localhost']),
   codes: { partner: (process.env.PARTNER_CODE || 'PTR-2027').toUpperCase(), expert: (process.env.EXPERT_CODE || 'EXP-2027').toUpperCase() },
