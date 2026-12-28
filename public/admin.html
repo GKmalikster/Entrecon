@@ -113,6 +113,39 @@ label.f{display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--mu
   .mnav button[aria-current=page]{background:#fff;color:#0B0B0F}
   main{padding:16px 14px 60px}.g2,.g3{grid-template-columns:1fr}.fun .st{grid-template-columns:110px 1fr 70px}
 }
+.cms-tabs{flex-wrap:wrap}
+.cms{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:14px;align-items:start}
+.cms-l{max-height:calc(100vh - 170px);display:flex;flex-direction:column}
+.cms-list{overflow:auto;margin:12px -18px -18px;padding:0 18px 18px;display:flex;flex-direction:column;gap:6px}
+.cms-it{display:flex;gap:12px;align-items:flex-start;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:var(--card2);cursor:pointer;flex-wrap:wrap}
+.cms-it:hover{border-color:var(--y)}
+.cms-it.ed{border-left:3px solid var(--y)}
+.cms-tx{flex:1;min-width:0}
+.cms-tx p{margin:6px 0 0;font-size:14px;line-height:1.45;color:var(--text);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.cms-act{display:flex;gap:6px;flex-wrap:wrap}
+.cms-img img{width:84px;height:56px;object-fit:cover;border-radius:8px;flex:none}
+.cms-ed{flex-basis:100%;cursor:default}
+.cms-ce{min-height:84px;padding:10px 12px;line-height:1.5;outline:none;white-space:pre-wrap;height:auto!important}
+.cms-ce:focus{outline:2px solid var(--y)}
+.cms-prev{position:sticky;top:16px}
+.cms-pv{position:relative;height:calc(100vh - 220px);min-height:420px;overflow:hidden;border-radius:12px;border:1px solid var(--line);background:#0B0B0F}
+.cms-if{position:absolute;left:0;top:0;width:1280px;border:0;transform-origin:0 0;background:#0B0B0F}
+.cms-sp{display:grid;grid-template-columns:72px minmax(0,1fr) auto;gap:12px;align-items:center;padding:10px;border-radius:12px;border:1px solid var(--line);background:var(--card2)}
+.cms-sp.off{opacity:.55}
+.cms-ph{position:relative;width:72px;height:86px;padding:0;border:0;border-radius:10px;overflow:hidden;cursor:pointer;background:#0B0B0F}
+.cms-ph img{width:100%;height:100%;object-fit:cover;display:block}
+.cms-ph span{position:absolute;inset:auto 0 0 0;padding:3px;background:rgba(0,0,0,.65);color:#fff;font-size:11px;text-align:center;opacity:0;transition:opacity .2s}
+.cms-ph:hover span,.cms-ph:focus-visible span{opacity:1}
+.cms-spf{display:grid;gap:6px}
+.cms-spf .in{min-height:34px}
+.cms-spa{display:flex;flex-direction:column;gap:4px}
+.cms-lib{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px;margin-top:14px}
+.cms-lib figure{margin:0;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--card2)}
+.cms-lib img{width:100%;height:120px;object-fit:cover;display:block}
+.cms-lib figcaption{padding:10px;display:flex;flex-direction:column;gap:6px;font-size:13px}
+.cms-lib figcaption span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cms-lib figcaption small{color:var(--mut)}
+@media (max-width:1100px){.cms{grid-template-columns:1fr}.cms-prev{position:static}.cms-pv{height:60vh}.cms-l{max-height:none}}
 </style>
 </head>
 <body>
@@ -357,22 +390,163 @@ function pReview(){
   }, fail);
 }
 
-/* ---------------- CONTENT ---------------- */
+/* ---------------- CONTENT (website CMS) ---------------- */
+var CMS = {tab:'pages', page:'home', frame:null, ready:null, edits:{}, q:''};
+var CTABS = [['pages','Pages'],['speakers','Speakers'],['sections','Home sections'],['images','Image library'],['announce','Announcement'],['log','Change log']];
+var PAGEN = {home:'Home', header:'Header (every page)', footer:'Footer (every page)'};
+function cmsImg(u){ return u && u.indexOf('/api/') === 0 ? API + u.slice(4) : u; }
+function cmsNorm(t){ return String(t || '').replace(/\s+/g, ' ').trim(); }
+function uploadImage(file, crop){
+  return new Promise(function(res, rej){
+    if (!file) return rej(new Error('No file chosen.'));
+    if (!/^image\/(jpeg|png|webp|gif|svg\+xml)$/.test(file.type)) return rej(new Error('Choose a JPG, PNG, WebP, GIF or SVG image.'));
+    var send = function(blob, name){ var fd = new FormData(); fd.append('file', blob, name); fetch(API + '/admin/media', {method:'POST', headers:{Authorization:'Bearer ' + TOKEN}, body:fd}).then(function(r){ return r.json().then(function(j){ if (!r.ok) throw new Error(j.error || 'Upload failed.'); return j; }); }).then(res, rej); };
+    if (file.type === 'image/svg+xml' || file.type === 'image/gif') return file.size > 4e6 ? rej(new Error('Images must be under 4 MB.')) : send(file, file.name);
+    var u = URL.createObjectURL(file), im = new Image();
+    im.onload = function(){ var sw = im.width, sh = im.height, sx = 0, sy = 0, W, H;
+      if (crop){ var want = crop[0] / crop[1]; if (sw / sh > want){ var nw = sh * want; sx = (sw - nw) / 2; sw = nw; } else { var nh = sw / want; sy = Math.max(0, (sh - nh) * 0.25); sh = nh; } W = crop[0]; H = crop[1]; }
+      else { var k = Math.min(1, 2000 / Math.max(sw, sh)); W = Math.round(sw * k); H = Math.round(sh * k); }
+      var c = document.createElement('canvas'); c.width = W; c.height = H; c.getContext('2d').drawImage(im, sx, sy, sw, sh, 0, 0, W, H); URL.revokeObjectURL(u);
+      c.toBlob(function(b){ send(b, file.name.replace(/\.\w+$/, '') + '.jpg'); }, 'image/jpeg', .85); };
+    im.onerror = function(){ URL.revokeObjectURL(u); rej(new Error('That image couldn’t be read.')); };
+    im.src = u; });
+}
+function pickFile(cb){ var i = document.createElement('input'); i.type = 'file'; i.accept = 'image/jpeg,image/png,image/webp,image/gif,image/svg+xml'; i.onchange = function(){ if (i.files[0]) cb(i.files[0]); }; i.click(); }
+/* the live preview: the real site in a frame, so edits use exactly the same keys as the website */
+function cmsFrame(){
+  if (CMS.ready) return CMS.ready;
+  var f = document.createElement('iframe'); f.className = 'cms-if'; f.title = 'Live preview of the website'; f.src = '/?cms=1#/' + (CMS.page === 'header' || CMS.page === 'footer' ? 'home' : CMS.page); CMS.frame = f;
+  CMS.ready = new Promise(function(res, rej){ var t0 = Date.now();
+    f.addEventListener('load', function(){ (function wait(){ var w = f.contentWindow; if (w && w.EC && w.EC.keyFor && w.EC.textOk){ (w.EC.reapply ? w.EC.reapply() : Promise.resolve()).then(function(){ res(w); }, function(){ res(w); }); return; } if (Date.now() - t0 > 20000) return rej(new Error('The preview didn’t load. Reload this page.')); setTimeout(wait, 200); })(); });
+  });
+  return CMS.ready;
+}
 function pContent(){
-  loading('Content');
-  Promise.all([call('GET', '/admin/content'), call('GET', '/admin/settings'), call('GET', '/admin/media')]).then(function(r){
-    var items = r[0], a = r[1].announcement || {}, media = r[2];
-    var pages = {}; items.forEach(function(i){ (pages[i.page] = pages[i.page] || []).push(i); });
-    main(header('Content', '<a class="btn y" href="/?edit=1#/home" target="_blank" rel="noopener">✎ Edit the site</a>') +
-      '<div class="grid g2"><div class="card"><h2>How editing works</h2><ol class="small" style="padding-left:18px;margin:0;color:var(--mut2);line-height:1.7"><li>Click <b>Edit the site</b>. The website opens with an editing bar at the bottom.</li><li>Pick a page, then click any text to change it, or any photo to replace it. The main banner photo is locked.</li><li><b>Find &amp; replace</b> changes a word, date or price everywhere at once.</li><li>Click <b>Save changes</b>. Everyone sees the update within a minute.</li><li>Every change is kept here, so you can undo it or bring back an older version.</li></ol></div>' +
-        '<form class="card" id="annF"><h2>Announcement bar <label class="tog"><input type="checkbox" name="on"' + (a.on ? ' checked' : '') + ' aria-label="Show announcement bar"><i></i></label></h2><div class="grid" style="gap:10px"><label class="f">Message<input class="in" name="text" maxlength="200" value="' + esc(a.text) + '" placeholder="Early-bird prices end 31 December"></label><div class="grid g2" style="gap:10px"><label class="f">Link (optional)<input class="in" name="link" value="' + esc(a.link) + '" placeholder="#/pass or https://…"></label><label class="f">Link text<input class="in" name="linkText" maxlength="40" value="' + esc(a.linkText) + '" placeholder="Get your pass"></label></div><label class="f">Colour<select class="in" name="tone">' + [['yellow','Yellow'],['dark','Dark'],['red','Red (urgent)']].map(function(t){ return '<option value="' + t[0] + '"' + (a.tone === t[0] ? ' selected' : '') + '>' + t[1] + '</option>'; }).join('') + '</select></label><div class="ann-prev" id="annP"></div></div><div class="row" style="margin-top:12px"><span class="sp"></span><button class="btn y" type="submit">Save announcement</button></div></form></div>' +
-      '<div class="card sec"><h2>Edited content <small>' + items.length + ' changes across ' + Object.keys(pages).length + ' pages</small></h2>' + (items.length ? Object.keys(pages).sort().map(function(pg){ return '<h3 class="small mut" style="text-transform:uppercase;letter-spacing:.06em;margin:18px 0 6px">' + esc(pg.replace(/-/g, ' ')) + '</h3><div class="tw"><table><tbody>' + pages[pg].map(function(i){ var plain = i.kind === 'img' ? '' : i.value.replace(/<[^>]+>/g, '');
-          return '<tr><td style="width:55%">' + (i.kind === 'img' ? '<img src="' + esc(i.value.indexOf('/api/') === 0 ? API + i.value.slice(4) : i.value) + '" alt="" style="max-width:160px;max-height:90px;border-radius:8px">' : '<div>' + esc(plain.slice(0, 220)) + '</div>') + '<div class="diff">Was: <del>' + esc((i.orig || '').slice(0, 160)) + '</del></div></td><td class="small mut">' + esc(i.by || '') + '<br>' + dt(i.updated_at) + '<br>' + i.versions + ' version' + (i.versions > 1 ? 's' : '') + '</td><td class="n"><a class="btn sm" href="/?edit=1#/' + esc(pg) + '" target="_blank" rel="noopener">Edit</a> <button class="btn sm" data-hist="' + esc(i.key) + '">History</button> <button class="btn sm bad" data-rev="' + esc(i.key) + '">Undo</button></td></tr>'; }).join('') + '</tbody></table></div>'; }).join('') : '<p class="empty">No edits yet. Use Edit the site to change text and photos.</p>') + '</div>' +
-      '<div class="card sec"><h2>Uploaded images <small>' + media.length + '</small></h2>' + (media.length ? '<div class="row">' + media.map(function(m){ return '<a href="' + API + '/media/' + m.id + '" target="_blank" rel="noopener" title="' + esc(m.name) + '"><img src="' + API + '/media/' + m.id + '" alt="' + esc(m.name) + '" style="width:96px;height:72px;object-fit:cover;border-radius:8px;border:1px solid var(--line)"></a>'; }).join('') + '</div>' : '<p class="mut small">Photos you upload in the editor appear here.</p>') + '</div>');
+  var tabs = '<div class="seg cms-tabs" role="tablist">' + CTABS.map(function(t){ return '<button type="button" role="tab" data-ct="' + t[0] + '" aria-pressed="' + (CMS.tab === t[0]) + '">' + t[1] + '</button>'; }).join('') + '</div>';
+  main(header('Website content', '<a class="btn" href="/?edit=1#/' + esc(CMS.page === 'header' || CMS.page === 'footer' ? 'home' : CMS.page) + '" target="_blank" rel="noopener">✎ Edit on the page</a>') + tabs + '<div id="cmsBody" class="sec"></div>');
+  document.querySelectorAll('[data-ct]').forEach(function(b){ b.onclick = function(){ CMS.tab = b.dataset.ct; pContent(); }; });
+  ({pages:cmsPages, speakers:cmsSpeakers, sections:cmsSections, images:cmsImages, announce:cmsAnnounce, log:cmsLog})[CMS.tab]();
+}
+function cmsBody(h){ document.getElementById('cmsBody').innerHTML = h; }
+function previewBox(){ return '<div class="cms-prev card"><div class="row" style="margin-bottom:10px"><b class="small">Live preview</b><span class="sp"></span><span class="mut small">What visitors see, with your saved changes</span></div><div class="cms-pv" id="cmsPv"><p class="mut small" style="padding:20px">Loading the site…</p></div></div>'; }
+function mountFrame(){ var pv = document.getElementById('cmsPv'); if (!pv) return; var f = CMS.frame; pv.innerHTML = ''; pv.appendChild(f); var fit = function(){ var s = pv.clientWidth / 1280; f.style.transform = 'scale(' + s + ')'; f.style.height = (pv.clientHeight / s) + 'px'; }; fit(); window.onresize = fit; }
+/* ---- Pages: every text and image on a page ---- */
+function cmsPages(){
+  CMS.ready = null; /* a moved frame reloads, so each tab gets a fresh preview */
+  cmsBody('<div class="cms"><div class="card cms-l"><div class="row" style="gap:8px"><select class="in" id="cmsPage" aria-label="Page" style="flex:1"></select><input class="in" id="cmsQ" placeholder="Search this page" value="' + esc(CMS.q) + '" style="flex:1" aria-label="Search this page"></div><p class="mut small" style="margin:10px 0 0">Click a line to change it. Changes go live within a minute. The main banner photo is locked.</p><div id="cmsList" class="cms-list"><p class="mut small">Loading…</p></div></div>' + previewBox() + '</div>');
+  cmsFrame(); mountFrame();
+  Promise.all([CMS.ready, call('GET', '/admin/content')]).then(function(r){
+    var w = r[0]; CMS.edits = {}; r[1].forEach(function(i){ CMS.edits[i.key] = i; });
+    var views = Array.prototype.map.call(w.document.querySelectorAll('[data-view]'), function(v){ return v.getAttribute('data-view'); }).filter(function(v){ return ['me','lab','door'].indexOf(v) < 0; });
+    var sel = document.getElementById('cmsPage'); sel.innerHTML = views.concat(['header','footer']).map(function(v){ var n = r[1].filter(function(i){ return i.page === v; }).length; return '<option value="' + v + '"' + (v === CMS.page ? ' selected' : '') + '>' + esc(PAGEN[v] || v.replace(/-/g, ' ').replace(/^./, function(c){ return c.toUpperCase(); })) + (n ? ' · ' + n + ' edited' : '') + '</option>'; }).join('');
+    sel.onchange = function(){ CMS.page = sel.value; CMS.q = ''; document.getElementById('cmsQ').value = ''; listPage(w); };
+    var t; document.getElementById('cmsQ').oninput = function(){ clearTimeout(t); var v = this.value; t = setTimeout(function(){ CMS.q = v; listPage(w); }, 200); };
+    listPage(w);
+  }, function(e){ document.getElementById('cmsList').innerHTML = '<p class="bad">' + esc(e.message) + '</p>'; });
+}
+var TAGN = {H1:'Headline',H2:'Heading',H3:'Heading',H4:'Heading',H5:'Heading',H6:'Heading',P:'Paragraph',LI:'List item',A:'Link',BUTTON:'Button',SUMMARY:'Question',TD:'Table',TH:'Table',DT:'Term',DD:'Text',FIGCAPTION:'Caption',BLOCKQUOTE:'Quote',LABEL:'Label',SMALL:'Small text',B:'Bold text',STRONG:'Bold text',EM:'Text',SPAN:'Text',DIV:'Text'};
+function pageRoot(w, pg){ var d = w.document; return pg === 'header' ? d.getElementById('hdr') : pg === 'footer' ? d.querySelector('footer.foot') : d.querySelector('[data-view="' + pg + '"]'); }
+function listPage(w){
+  var pg = CMS.page, root = pageRoot(w, pg), box = document.getElementById('cmsList'), EC = w.EC;
+  if (!root){ box.innerHTML = '<p class="mut">This page isn’t available.</p>'; return; }
+  if (pg !== 'header' && pg !== 'footer' && w.location.hash !== '#/' + pg) w.location.hash = '#/' + pg;
+  var items = [], seen = [];
+  Array.prototype.forEach.call(root.querySelectorAll('*'), function(el){
+    if (items.length >= 600) return;
+    if (el.tagName === 'IMG'){ if (EC.imgOk(el)) items.push({el:el, kind:'img'}); return; }
+    if (!EC.textOk(el)) return; for (var i = 0; i < seen.length; i++) if (seen[i].contains(el)) return; seen.push(el); items.push({el:el, kind:'text'}); });
+  var q = CMS.q.toLowerCase();
+  items = items.filter(function(it){ it.key = EC.keyFor(it.el); if (!it.key) return false; it.text = cmsNorm(it.el.textContent); return !q || (it.kind === 'text' && it.text.toLowerCase().indexOf(q) >= 0) || (it.kind === 'img' && (it.el.alt || '').toLowerCase().indexOf(q) >= 0); });
+  CMS.items = items;
+  box.innerHTML = items.length ? items.map(function(it, i){ var ed = CMS.edits[it.key];
+    if (it.kind === 'img') return '<div class="cms-it cms-img' + (ed ? ' ed' : '') + '" data-i="' + i + '"><img src="' + esc(it.el.currentSrc || it.el.src) + '" alt=""><div class="cms-tx"><span class="chip">Image</span>' + (ed ? '<span class="chip y">edited</span>' : '') + '<span class="mut small">' + esc(it.el.alt || 'No description') + '</span></div><div class="cms-act"><button type="button" class="btn sm y" data-act="rep">Replace</button>' + (ed ? '<button type="button" class="btn sm" data-act="hist">History</button><button type="button" class="btn sm bad" data-act="undo">Undo</button>' : '') + '</div></div>';
+    return '<div class="cms-it' + (ed ? ' ed' : '') + '" data-i="' + i + '"><div class="cms-tx"><span class="chip">' + (TAGN[it.el.tagName] || 'Text') + '</span>' + (ed ? '<span class="chip y">edited</span>' : '') + '<p>' + esc(it.text.slice(0, 260)) + '</p></div><div class="cms-act"><button type="button" class="btn sm" data-act="edit">Edit</button>' + (ed ? '<button type="button" class="btn sm" data-act="hist">History</button><button type="button" class="btn sm bad" data-act="undo">Undo</button>' : '') + '</div></div>'; }).join('') : '<p class="mut">' + (q ? 'Nothing on this page matches “' + esc(CMS.q) + '”.' : 'Nothing editable on this page.') + '</p>';
+  box.onmouseover = function(e){ var r = e.target.closest('.cms-it'); if (r) flash(w, CMS.items[+r.dataset.i].el, false); };
+  box.onclick = function(e){ var r = e.target.closest('.cms-it'); if (!r) return; var it = CMS.items[+r.dataset.i], b = e.target.closest('[data-act]'), a = b ? b.dataset.act : (it.kind === 'img' ? 'rep' : 'edit');
+    flash(w, it.el, true);
+    if (a === 'edit') editText(w, it, r);
+    if (a === 'rep') pickFile(function(file){ toast('Uploading…'); uploadImage(file).then(function(j){ return saveItems([{key:it.key, kind:'img', value:j.url, orig:it.el.getAttribute('data-ec-orig') || it.el.getAttribute('src'), page:pg}]).then(function(){ if (!it.el.hasAttribute('data-ec-orig')) it.el.setAttribute('data-ec-orig', it.el.getAttribute('src')); it.el.src = cmsImg(j.url); it.el.removeAttribute('srcset'); it.el.setAttribute('data-ec', j.url); CMS.edits[it.key] = {key:it.key}; toast('Photo replaced. It’s live within a minute.'); listPage(w); }); }).catch(function(err){ toast(err.message); }); });
+    if (a === 'undo'){ if (!confirm('Undo this change and show the original again?')) return; call('POST', '/admin/content/revert', {key:it.key}).then(function(){ var o = it.el.getAttribute('data-ec-orig'); if (it.kind === 'img'){ if (o) it.el.src = o; } else if (o) it.el.textContent = o; it.el.removeAttribute('data-ec'); delete CMS.edits[it.key]; toast('Back to the original.'); listPage(w); }, function(err){ toast(err.message); }); }
+    if (a === 'hist') history(it.key); };
+}
+function flash(w, el, scroll){ try { w.document.querySelectorAll('.cms-hl').forEach(function(x){ x.classList.remove('cms-hl'); }); if (!w.document.getElementById('cmsHlCss')){ var st = w.document.createElement('style'); st.id = 'cmsHlCss'; st.textContent = '.cms-hl{outline:3px solid #F2E94E!important;outline-offset:4px;border-radius:4px;box-shadow:0 0 0 9999px rgba(0,0,0,.25)}'; w.document.head.appendChild(st); } el.classList.add('cms-hl'); if (scroll) el.scrollIntoView({block:'center', behavior:'smooth'}); } catch(e){} }
+function editText(w, it, row){
+  if (row.querySelector('.cms-ed')) return;
+  var ed = document.createElement('div'); ed.className = 'cms-ed';
+  ed.innerHTML = '<div class="cms-ce in" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Edit text"></div><div class="row" style="margin-top:8px"><span class="mut small sp">Bold and links are kept. Press Esc to cancel.</span><button type="button" class="btn sm" data-x="c">Cancel</button><button type="button" class="btn sm y" data-x="s">Save</button></div>';
+  row.appendChild(ed); var ce = ed.querySelector('.cms-ce'); ce.innerHTML = it.el.innerHTML; ce.focus();
+  var close = function(){ ed.remove(); };
+  ce.onkeydown = function(e){ if (e.key === 'Escape') close(); if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) ed.querySelector('[data-x=s]').click(); e.stopPropagation(); };
+  ce.onpaste = function(e){ e.preventDefault(); document.execCommand('insertText', false, (e.clipboardData || window.clipboardData).getData('text/plain')); };
+  ed.onclick = function(e){ e.stopPropagation(); var x = e.target.closest('[data-x]'); if (!x) return; if (x.dataset.x === 'c') return close();
+    var val = cleanCe(ce); if (!cmsNorm(ce.textContent)){ toast('Text can’t be empty. Use Undo to bring back the original.'); return; }
+    var orig = it.el.getAttribute('data-ec-orig') || cmsNorm(it.el.textContent);
+    saveItems([{key:it.key, kind:'text', value:val, orig:orig, page:CMS.page}]).then(function(){ if (!it.el.hasAttribute('data-ec-orig')) it.el.setAttribute('data-ec-orig', orig); it.el.innerHTML = val; it.el.setAttribute('data-ec', val); CMS.edits[it.key] = {key:it.key}; toast('Saved. It’s live within a minute.'); listPage(w); }, function(err){ toast(err.message); }); };
+}
+function cleanCe(el){ var c = el.cloneNode(true); c.querySelectorAll('*').forEach(function(n){ if (!/^(B|STRONG|I|EM|BR|A|SPAN|U|SMALL)$/.test(n.tagName)){ n.replaceWith(document.createTextNode(n.textContent)); return; } Array.prototype.slice.call(n.attributes).forEach(function(a){ if (!(n.tagName === 'A' && a.name === 'href')) n.removeAttribute(a.name); }); }); return c.innerHTML.replace(/&nbsp;/g, ' ').trim(); }
+function saveItems(items){ return call('PUT', '/admin/content', {items:items}); }
+/* ---- Speakers ---- */
+function cmsSpeakers(){
+  CMS.ready = null; /* a moved frame reloads, so each tab gets a fresh preview */
+  cmsBody('<div class="cms"><div class="card cms-l"><div class="row"><h2 style="margin:0">Speakers on the home page</h2><span class="sp"></span><button class="btn sm" type="button" id="spAdd">+ Add speaker</button><button class="btn sm y" type="button" id="spSave" disabled>Save</button></div><p class="mut small">Click a photo to upload a headshot; it’s cropped to a portrait automatically. Use the arrows to change the order.</p><div id="spList" class="cms-list"><p class="mut small">Loading…</p></div></div>' + previewBox() + '</div>');
+  cmsFrame(); mountFrame();
+  Promise.all([CMS.ready, call('GET', '/admin/speakers')]).then(function(r){
+    var w = r[0], list = r[1];
+    if (!Array.isArray(list)) list = Array.prototype.map.call(w.document.querySelectorAll('.sp-rail .sp:not(.sp-more)'), function(li, i){ var img = li.querySelector('img'); return {id:'s' + i, name:cmsNorm(li.querySelector('.sp-n').textContent), title:cmsNorm(li.querySelector('.sp-r').textContent), photo:img ? img.getAttribute('src') : '', headliner:li.classList.contains('sp-hl'), hidden:false}; });
+    try { var rail = w.document.querySelector('.sp-sec'); if (rail) rail.scrollIntoView({block:'start'}); } catch(e){}
+    CMS.sp = list; var dirty = false, save = document.getElementById('spSave');
+    var mark = function(){ dirty = true; save.disabled = false; if (w.ECCMS) w.ECCMS.speakers(CMS.sp); };
+    var draw = function(){ document.getElementById('spList').innerHTML = CMS.sp.length ? CMS.sp.map(function(x, i){ return '<div class="cms-sp' + (x.hidden ? ' off' : '') + '" data-i="' + i + '"><button type="button" class="cms-ph" data-a="photo" title="Upload a photo"><img src="' + esc(cmsImg(x.photo) || 'img/speakers/placeholder.svg') + '" alt=""><span>Change</span></button><div class="cms-spf"><input class="in" data-f="name" value="' + esc(x.name) + '" placeholder="Full name" aria-label="Name"><input class="in" data-f="title" value="' + esc(x.title) + '" placeholder="Title, company" aria-label="Title"><div class="row small" style="gap:14px"><label class="row" style="gap:6px"><span class="tog"><input type="checkbox" data-f="headliner"' + (x.headliner ? ' checked' : '') + '><i></i></span>Headliner</label><label class="row" style="gap:6px"><span class="tog"><input type="checkbox" data-f="show"' + (!x.hidden ? ' checked' : '') + '><i></i></span>Shown</label></div></div><div class="cms-spa"><button type="button" class="btn sm" data-a="up" aria-label="Move up"' + (i ? '' : ' disabled') + '>↑</button><button type="button" class="btn sm" data-a="down" aria-label="Move down"' + (i < CMS.sp.length - 1 ? '' : ' disabled') + '>↓</button><button type="button" class="btn sm bad" data-a="del" aria-label="Remove">✕</button></div></div>'; }).join('') : '<p class="mut">No speakers yet. Add one.</p>'; };
+    draw();
+    var L = document.getElementById('spList');
+    L.oninput = function(e){ var f = e.target.dataset.f, i = +e.target.closest('[data-i]').dataset.i; if (f === 'name' || f === 'title'){ CMS.sp[i][f] = e.target.value; mark(); } };
+    L.onchange = function(e){ var f = e.target.dataset.f, i = +e.target.closest('[data-i]').dataset.i; if (f === 'headliner'){ CMS.sp[i].headliner = e.target.checked; mark(); } if (f === 'show'){ CMS.sp[i].hidden = !e.target.checked; mark(); draw(); } };
+    L.onclick = function(e){ var b = e.target.closest('[data-a]'); if (!b) return; var i = +b.closest('[data-i]').dataset.i, a = b.dataset.a;
+      if (a === 'up' || a === 'down'){ var j = a === 'up' ? i - 1 : i + 1; var t = CMS.sp[i]; CMS.sp[i] = CMS.sp[j]; CMS.sp[j] = t; mark(); draw(); }
+      if (a === 'del'){ if (!confirm('Remove ' + (CMS.sp[i].name || 'this speaker') + ' from the lineup?')) return; CMS.sp.splice(i, 1); mark(); draw(); }
+      if (a === 'photo') pickFile(function(file){ toast('Uploading…'); uploadImage(file, [600, 720]).then(function(j){ CMS.sp[i].photo = j.url; mark(); draw(); toast('Photo added. Save to publish.'); }, function(err){ toast(err.message); }); }); };
+    document.getElementById('spAdd').onclick = function(){ CMS.sp.push({id:'s' + Date.now().toString(36), name:'', title:'', photo:'', headliner:false, hidden:false}); draw(); var ins = L.querySelectorAll('[data-f=name]'); ins[ins.length - 1].focus(); dirty = true; save.disabled = false; };
+    save.onclick = function(){ save.disabled = true; save.textContent = 'Saving…'; call('PUT', '/admin/speakers', {speakers:CMS.sp}).then(function(r){ CMS.sp = r.speakers; dirty = false; save.textContent = 'Save'; toast('Speakers saved. The site updates within a minute.'); draw(); }, function(err){ save.disabled = false; save.textContent = 'Save'; toast(err.message); }); };
+  }, function(e){ document.getElementById('spList').innerHTML = '<p class="bad">' + esc(e.message) + '</p>'; });
+}
+/* ---- Home sections ---- */
+function cmsSections(){
+  CMS.ready = null; /* a moved frame reloads, so each tab gets a fresh preview */
+  cmsBody('<div class="cms"><div class="card cms-l"><h2>Home page sections</h2><p class="mut small">Switch a section off to hide it from the home page. Nothing is deleted; switch it back on any time. The main banner always shows.</p><div id="secList" class="list"><p class="mut small">Loading…</p></div></div>' + previewBox() + '</div>');
+  CMS.page = 'home'; cmsFrame(); mountFrame();
+  Promise.all([CMS.ready, call('GET', '/admin/settings')]).then(function(r){
+    var w = r[0]; if (w.location.hash !== '#/home') w.location.hash = '#/home';
+    var hid = []; try { hid = (w.EC.content().sections || {}).hidden || []; } catch(e){}
+    var secs = Array.prototype.map.call(w.document.querySelectorAll('[data-view="home"] section[aria-labelledby]'), function(s){ var id = s.getAttribute('aria-labelledby'), h = w.document.getElementById(id); return {id:id, el:s, name:cmsNorm(h ? h.textContent : id)}; }).filter(function(x){ return !x.el.classList.contains('w-hero') && !x.el.querySelector('.w-bg'); });
+    document.getElementById('secList').innerHTML = secs.map(function(x, i){ return '<div class="li"><button type="button" class="btn sm" data-go="' + i + '" style="flex:1;justify-content:flex-start;border:0;padding:0;text-align:left">' + esc(x.name) + '</button><label class="tog"><input type="checkbox" data-sec="' + esc(x.id) + '"' + (hid.indexOf(x.id) < 0 ? ' checked' : '') + ' aria-label="Show ' + esc(x.name) + '"><i></i></label></div>'; }).join('');
+    document.querySelectorAll('[data-go]').forEach(function(b){ b.onclick = function(){ var s = secs[+b.dataset.go].el; s.hidden = false; flash(w, s, true); }; });
+    document.querySelectorAll('[data-sec]').forEach(function(c){ c.onchange = function(){ var hidden = Array.prototype.filter.call(document.querySelectorAll('[data-sec]'), function(x){ return !x.checked; }).map(function(x){ return x.dataset.sec; });
+      call('PUT', '/admin/settings/sections', {hidden:hidden}).then(function(){ if (w.ECCMS) w.ECCMS.sections({hidden:hidden}); toast(c.checked ? 'Section shown.' : 'Section hidden.'); }, function(err){ c.checked = !c.checked; toast(err.message); }); }; });
+  }, function(e){ document.getElementById('secList').innerHTML = '<p class="bad">' + esc(e.message) + '</p>'; });
+}
+/* ---- Image library ---- */
+function cmsImages(){
+  cmsBody('<div class="card"><div class="row"><h2 style="margin:0">Image library</h2><span class="sp"></span><button type="button" class="btn y" id="imUp">Upload image</button></div><p class="mut small">Every photo uploaded through the content manager. To put one on the site, use Replace on the Pages tab, or copy its link for a speaker or announcement.</p><div id="imGrid" class="cms-lib"><p class="mut small">Loading…</p></div></div>');
+  var load = function(){ call('GET', '/admin/media').then(function(m){ document.getElementById('imGrid').innerHTML = m.length ? m.map(function(x){ return '<figure><a href="' + API + '/media/' + x.id + '" target="_blank" rel="noopener"><img src="' + API + '/media/' + x.id + '" alt="' + esc(x.name) + '" loading="lazy"></a><figcaption><span title="' + esc(x.name) + '">' + esc(x.name) + '</span><small>' + Math.round(x.size / 1024) + ' KB · ' + day(x.created_at) + '</small><button type="button" class="btn sm" data-cp="/api/media/' + x.id + '">Copy link</button></figcaption></figure>'; }).join('') : '<p class="mut">No images yet.</p>';
+    document.querySelectorAll('#imGrid [data-cp]').forEach(function(b){ b.onclick = function(){ var v = location.origin + b.dataset.cp; (navigator.clipboard ? navigator.clipboard.writeText(v) : Promise.reject()).then(function(){ toast('Link copied.'); }, function(){ prompt('Copy this link:', v); }); }; }); }, fail); };
+  load();
+  document.getElementById('imUp').onclick = function(){ pickFile(function(f){ toast('Uploading…'); uploadImage(f).then(function(){ toast('Uploaded.'); load(); }, function(e){ toast(e.message); }); }); };
+}
+/* ---- Announcement ---- */
+function cmsAnnounce(){
+  call('GET', '/admin/settings').then(function(s){ var a = s.announcement || {};
+    cmsBody('<form class="card" id="annF" style="max-width:720px"><h2>Announcement bar <label class="tog"><input type="checkbox" name="on"' + (a.on ? ' checked' : '') + ' aria-label="Show announcement bar"><i></i></label></h2><p class="mut small" style="margin-top:0">A strip across the top of every page, for deadlines and news.</p><div class="grid" style="gap:10px"><label class="f">Message<input class="in" name="text" maxlength="200" value="' + esc(a.text) + '" placeholder="Early-bird prices end 31 December"></label><div class="grid g2" style="gap:10px"><label class="f">Link (optional)<input class="in" name="link" value="' + esc(a.link) + '" placeholder="#/pass or https://…"></label><label class="f">Link text<input class="in" name="linkText" maxlength="40" value="' + esc(a.linkText) + '" placeholder="Get your pass"></label></div><label class="f">Colour<select class="in" name="tone">' + [['yellow','Yellow'],['dark','Dark'],['red','Red (urgent)']].map(function(t){ return '<option value="' + t[0] + '"' + (a.tone === t[0] ? ' selected' : '') + '>' + t[1] + '</option>'; }).join('') + '</select></label><div class="ann-prev" id="annP"></div></div><div class="row" style="margin-top:12px"><span class="sp"></span><button class="btn y" type="submit">Save announcement</button></div></form>');
     var f = document.getElementById('annF'), prev = function(){ var p = document.getElementById('annP'); p.className = 'ann-prev t-' + f.tone.value; p.innerHTML = f.on.checked && f.text.value ? esc(f.text.value) + (f.link.value ? ' <u><b>' + esc(f.linkText.value || 'Find out more') + ' →</b></u>' : '') : '<span class="mut">Preview appears here when the bar is on.</span>'; };
     f.oninput = f.onchange = prev; prev();
     f.onsubmit = function(e){ e.preventDefault(); call('PUT', '/admin/settings/announcement', {on:f.on.checked, text:f.text.value, link:f.link.value, linkText:f.linkText.value, tone:f.tone.value}).then(function(){ toast(f.on.checked ? 'Announcement is live.' : 'Announcement hidden.'); }, function(err){ toast(err.message); }); };
-    document.querySelectorAll('[data-rev]').forEach(function(b){ b.onclick = function(){ if (!confirm('Undo this edit and show the original text again?')) return; call('POST', '/admin/content/revert', {key:b.dataset.rev}).then(function(){ toast('Back to the original.'); pContent(); }, function(e){ toast(e.message); }); }; });
+  }, fail);
+}
+/* ---- Change log ---- */
+function cmsLog(){
+  call('GET', '/admin/content').then(function(items){ var pages = {}; items.forEach(function(i){ (pages[i.page] = pages[i.page] || []).push(i); });
+    cmsBody('<div class="card"><h2>Every change <small>' + items.length + ' changes across ' + Object.keys(pages).length + ' pages</small></h2>' + (items.length ? Object.keys(pages).sort().map(function(pg){ return '<h3 class="small mut" style="text-transform:uppercase;letter-spacing:.06em;margin:18px 0 6px">' + esc(PAGEN[pg] || pg.replace(/-/g, ' ')) + '</h3><div class="tw"><table><tbody>' + pages[pg].map(function(i){ var plain = i.kind === 'img' ? '' : i.value.replace(/<[^>]+>/g, '');
+        return '<tr><td style="width:55%">' + (i.kind === 'img' ? '<img src="' + esc(cmsImg(i.value)) + '" alt="" style="max-width:160px;max-height:90px;border-radius:8px">' : '<div>' + esc(plain.slice(0, 220)) + '</div>') + '<div class="diff">Was: <del>' + esc((i.orig || '').slice(0, 160)) + '</del></div></td><td class="small mut">' + esc(i.by || '') + '<br>' + dt(i.updated_at) + '<br>' + i.versions + ' version' + (i.versions > 1 ? 's' : '') + '</td><td class="n"><button class="btn sm" data-hist="' + esc(i.key) + '">History</button> <button class="btn sm bad" data-rev="' + esc(i.key) + '">Undo</button></td></tr>'; }).join('') + '</tbody></table></div>'; }).join('') : '<p class="empty">No changes yet.</p>') + '</div>');
+    document.querySelectorAll('[data-rev]').forEach(function(b){ b.onclick = function(){ if (!confirm('Undo this change and show the original again?')) return; call('POST', '/admin/content/revert', {key:b.dataset.rev}).then(function(){ toast('Back to the original.'); CMS.ready = null; cmsLog(); }, function(e){ toast(e.message); }); }; });
     document.querySelectorAll('[data-hist]').forEach(function(b){ b.onclick = function(){ history(b.dataset.hist); }; });
   }, fail);
 }
@@ -382,7 +556,7 @@ function history(key){
   call('GET', '/admin/content/history?key=' + encodeURIComponent(key)).then(function(v){
     d.innerHTML = '<div class="row"><h3>Version history</h3><span class="sp"></span><button class="btn sm" id="dx" type="button">Close</button></div><p class="mut small mono">' + esc(key) + '</p><div class="list">' + v.map(function(x, i){ return '<div class="li" style="display:block"><div class="row"><span class="small mut">' + dt(x.at) + ' · ' + esc(x.by || '') + '</span><span class="sp"></span>' + (i && x.value !== null ? '<button class="btn sm" data-rs="' + x.id + '">Restore</button>' : i === 0 ? '<span class="chip ok">current</span>' : '') + '</div><div style="margin-top:4px">' + (x.value === null ? '<span class="mut">Undone (original shown)</span>' : x.kind === 'img' ? '<img src="' + esc(x.value.indexOf('/api/') === 0 ? API + x.value.slice(4) : x.value) + '" alt="" style="max-width:200px;border-radius:8px">' : esc(x.value.replace(/<[^>]+>/g, ''))) + '</div></div>'; }).join('') + '</div>';
     document.getElementById('dx').onclick = closeDrawer;
-    d.querySelectorAll('[data-rs]').forEach(function(b){ b.onclick = function(){ call('POST', '/admin/content/restore', {id:+b.dataset.rs}).then(function(){ toast('Restored.'); closeDrawer(); pContent(); }, function(e){ toast(e.message); }); }; });
+    d.querySelectorAll('[data-rs]').forEach(function(b){ b.onclick = function(){ call('POST', '/admin/content/restore', {id:+b.dataset.rs}).then(function(){ toast('Restored.'); closeDrawer(); CMS.ready = null; pContent(); }, function(e){ toast(e.message); }); }; });
   });
 }
 

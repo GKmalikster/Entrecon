@@ -18,7 +18,7 @@ router.get('/content', h(async (req, res) => {
     const tiers = await S.tiers();
     const passes = {};
     Object.entries(tiers).forEach(([id, t]) => { passes[id] = { price: t.price, soldOut: t.soldOut, salesOpen: t.salesOpen, hidden: t.hidden }; });
-    contentCache = { items, announcement: await S.get('announcement', { on: false }), passes, v: Date.now() };
+    contentCache = { items, announcement: await S.get('announcement', { on: false }), passes, speakers: await S.get('speakers', null), sections: await S.get('sections', { hidden: [] }), v: Date.now() };
     contentAt = Date.now();
   }
   res.set('Cache-Control', 'public, max-age=10').json(contentCache);

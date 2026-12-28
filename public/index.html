@@ -4496,7 +4496,7 @@ function loadContent(){
     if (/^#\/?pass/.test(location.hash)) renderPass();
   }).catch(function(){});
 }
-EC.content = function(){ return CONTENT; }; EC.stale = function(){ return stale.slice(); }; EC.keyFor = keyFor; EC.resolve = resolve;
+EC.content = function(){ return CONTENT; }; EC.stale = function(){ return stale.slice(); }; EC.keyFor = keyFor; EC.resolve = resolve; EC.textOk = textOk; EC.imgOk = imgOk; EC.reapply = function(){ return loadContent(); };
 
 /* ================= SITE EDITOR (organisers only) ================= */
 var EDITOR = { on:false, pending:{}, mark:function(){} };
@@ -4613,7 +4613,7 @@ var SRC = (function(){
   if (!saved || u.s || ref){ saved = {utm:u, ref:ref}; try { sessionStorage.setItem('ec-src', JSON.stringify(saved)); } catch(e){} }
   return saved; })();
 var DEV = window.Capacitor ? 'app' : window.innerWidth < 700 ? 'mobile' : window.innerWidth < 1100 ? 'tablet' : 'desktop';
-function track(n, x){ if (DNT || EDITOR.on) return; Q.push({n:n, p:curView(), t:Date.now(), x:x}); if (Q.length > 30) flush(); }
+function track(n, x){ if (DNT || EDITOR.on || window !== window.top) return; Q.push({n:n, p:curView(), t:Date.now(), x:x}); if (Q.length > 30) flush(); }
 EC.track = track;
 function curView(){ return (location.hash.replace(/^#\/?/, '').split(/[?/]/)[0]) || 'home'; }
 function flush(){
@@ -5308,5 +5308,18 @@ r.addEventListener('click',function(e){ if(moved){ e.preventDefault(); e.stopPro
 })();</script>
 <link rel="stylesheet" href="speakers.css" id="speakers-css">
 <link rel="stylesheet" href="circle-join.css" id="circle-join-css">
+<script>/* CMS: speakers and home sections from the admin console */
+(function(){ var CFG=window.ENTRECON_CFG; if(!CFG) return; var API=String(CFG.api||'/api').replace(/\/$/,'');
+function esc(t){ return String(t==null?'':t).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+function src(u){ return u.indexOf('/api/')===0 ? API+u.slice(4) : u; }
+function speakers(list){ var r=document.querySelector('.sp-rail'); if(!r || !Array.isArray(list)) return;
+  var more=r.querySelector('.sp-more'); var html=list.filter(function(x){ return !x.hidden; }).map(function(x){
+    return '<li class="sp'+(x.headliner?' sp-hl':'')+'" data-sid="'+esc(x.id)+'"><figure class="sp-ph"><img src="'+esc(src(x.photo||'img/speakers/placeholder.svg'))+'" alt="'+esc(x.name)+'" loading="lazy" decoding="async" width="400" height="480"></figure><div class="sp-b"><b class="sp-n">'+esc(x.name)+'</b><span class="sp-r">'+esc(x.title||'Speaker')+'</span></div></li>'; }).join('');
+  r.innerHTML=html+(more?more.outerHTML:''); r.dispatchEvent(new Event('scroll')); }
+function sections(cfg){ var hid=(cfg&&cfg.hidden)||[]; document.querySelectorAll('[data-view="home"] section[aria-labelledby]').forEach(function(sec){ sec.hidden = hid.indexOf(sec.getAttribute('aria-labelledby'))>=0; }); }
+function apply(c){ if(!c) return; if(c.speakers) speakers(c.speakers); sections(c.sections); }
+window.ECCMS={ apply:apply, speakers:speakers, sections:sections };
+fetch(API+'/content',{cache:'no-store'}).then(function(r){ return r.ok?r.json():null; }).then(apply).catch(function(){});
+})();</script>
 </body>
 </html>

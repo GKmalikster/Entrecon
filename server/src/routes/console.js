@@ -316,6 +316,31 @@ router.post('/content/restore', h(async (req, res) => {
   res.json({ ok: true });
 }));
 
+// ---- speakers (the home page lineup) ----
+const PHOTO = /^(\/api\/media\/[0-9a-f-]{36}|img\/[a-z0-9/_.-]+\.(svg|jpe?g|png|webp)|https:\/\/[^"'<>\s]+)$/i;
+router.get('/speakers', h(async (req, res) => res.json(await S.get('speakers', null))));
+router.put('/speakers', h(async (req, res) => {
+  const list = Array.isArray(req.body.speakers) ? req.body.speakers.slice(0, 120) : null;
+  if (!list) throw bad('Send the full speaker list.');
+  const out = list.map((x, i) => {
+    const name = String(x.name || '').trim().slice(0, 80);
+    if (!name) throw bad(`Speaker ${i + 1} needs a name.`);
+    const photo = String(x.photo || '').trim();
+    if (photo && !PHOTO.test(photo)) throw bad(`The photo for ${name} must be uploaded here.`);
+    return { id: String(x.id || '').replace(/[^a-z0-9-]/gi, '').slice(0, 40) || ('s' + Date.now().toString(36) + i), name, title: String(x.title || '').trim().slice(0, 120), photo, headliner: !!x.headliner, hidden: !!x.hidden };
+  });
+  await S.set('speakers', out, req.user.id); site.bustContent();
+  await audit(req, 'speakers_updated', { count: out.length });
+  res.json({ ok: true, speakers: out });
+}));
+// ---- home page sections: show or hide ----
+router.put('/settings/sections', h(async (req, res) => {
+  const hidden = (Array.isArray(req.body.hidden) ? req.body.hidden : []).map(String).filter((x) => /^[A-Za-z][\w-]{0,40}$/.test(x)).slice(0, 40);
+  await S.set('sections', { hidden }, req.user.id); site.bustContent();
+  await audit(req, 'sections_updated', { hidden });
+  res.json({ ok: true, hidden });
+}));
+
 // images for the content editor
 const inDb = C.fileStorage === 'db';
 const upload = multer({
