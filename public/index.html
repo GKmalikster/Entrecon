@@ -2200,11 +2200,11 @@ html.ec-editing #toast{bottom:96px}
   <section class="s-sec" aria-labelledby="tTitle"><div class="s-in">
     <div class="tk-head"><div><p class="s-k">Three rewrites</p><h2 id="tTitle">Pick the one you came for.</h2></div>
     <p class="tk-sub">Two tracks and a pitch room, running side by side on 12 March.</p></div>
-    <div class="tk-row"><a class="tk" href="#/agenda"><figure class="tk-ph"><img src="img/9d6ba6bfb8b9.jpg" alt="" loading="lazy"><span class="tk-n">01 · D2C track</span></figure>
+    <div class="tk-row"><a class="tk on" href="#/agenda"><figure class="tk-ph"><img src="img/track-brand.jpg" alt="" loading="lazy"><span class="tk-n">01 · D2C track</span></figure>
       <div class="tk-b"><h3>Rewrite the Brand</h3><p class="tk-d">For D2C founders building demand they own, not demand they rent from marketplaces.</p><ul><li>Retention and repeat-purchase playbooks</li><li>Growth after discounts and ROAS</li><li>Teardowns with category founders</li></ul>
-      <p class="tk-for"><span>Best for</span>D2C and consumer brands</p><span class="tk-go">See the D2C sessions <span aria-hidden="true">→</span></span></div></a><a class="tk" href="#/agenda"><figure class="tk-ph"><img src="img/b8af51cb58a1.jpg" alt="" loading="lazy"><span class="tk-n">02 · AI track</span></figure>
+      <p class="tk-for"><span>Best for</span>D2C and consumer brands</p><span class="tk-go">See the D2C sessions <span aria-hidden="true">→</span></span></div></a><a class="tk" href="#/agenda"><figure class="tk-ph"><img src="img/track-work.jpg" alt="" loading="lazy"><span class="tk-n">02 · AI track</span></figure>
       <div class="tk-b"><h3>Rewrite the Work</h3><p class="tk-d">For AI teams turning demos into products Indian businesses pay for.</p><ul><li>Going from pilot to paid contract</li><li>Pricing and selling AI to enterprise</li><li>A live war room on a real problem</li></ul>
-      <p class="tk-for"><span>Best for</span>AI and SaaS builders</p><span class="tk-go">See the AI sessions <span aria-hidden="true">→</span></span></div></a><a class="tk" href="#/pitch"><figure class="tk-ph"><img src="img/19526ef29daa.jpg" alt="" loading="lazy"><span class="tk-n">03 · Pitch room</span></figure>
+      <p class="tk-for"><span>Best for</span>AI and SaaS builders</p><span class="tk-go">See the AI sessions <span aria-hidden="true">→</span></span></div></a><a class="tk" href="#/pitch"><figure class="tk-ph"><img src="img/track-pitch.jpg" alt="" loading="lazy"><span class="tk-n">03 · Pitch room</span></figure>
       <div class="tk-b"><h3>Rewrite the Pitch</h3><p class="tk-d">The same pitch, three times in a day, until it lands.</p><ul><li>Three rounds with live investor notes</li><li>Investor 1-on-1s between rounds</li><li>The strongest pitch closes the main stage</li></ul>
       <p class="tk-for"><span>Best for</span>Founders raising in 2027</p><span class="tk-go">How the pitch room works <span aria-hidden="true">→</span></span></div></a></div>
   </div></section>
@@ -5289,5 +5289,11 @@ function hashPol(){var m=/^#\/?(terms|privacy|refunds)$/.exec(location.hash);if(
 window.addEventListener('hashchange',hashPol);hashPol();})();</script><link rel="stylesheet" href="wg-bento.css" id="wg-bento">
 <link rel="stylesheet" href="lab-home.css" id="lab-home">
 <link rel="stylesheet" href="lab-ai.css" id="lab-ai">
+<script>(function(){var row=document.querySelector('section[aria-labelledby="tTitle"] .tk-row'); if(!row) return;
+function open(t){ row.querySelectorAll('.tk').forEach(function(x){ x.classList.toggle('on', x===t); }); }
+row.querySelectorAll('.tk').forEach(function(t){ t.addEventListener('mouseenter',function(){ open(t); }); t.addEventListener('focus',function(){ open(t); });
+  t.addEventListener('click',function(e){ if(!t.classList.contains('on') && window.matchMedia('(min-width:821px) and (hover:hover)').matches){ e.preventDefault(); open(t); } }); });
+})();</script>
+<link rel="stylesheet" href="tracks.css" id="tracks-css">
 </body>
 </html>
