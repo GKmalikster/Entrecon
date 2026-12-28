@@ -2478,7 +2478,7 @@ html.ec-editing #toast{bottom:96px}
 
   <div class="lb-panel" data-labp="grill" hidden>
     <div class="lb-io">
-      <div class="lb-form"><h2>Grill Me</h2><p class="s-p">Tell us what you do in one line. A tough investor asks five questions, one at a time. Answer honestly, then get a verdict.</p>
+      <div class="lb-form"><h2>Grill Me</h2><p class="s-p">Tell us what you do in one line. A tough investor asks five questions, one at a time, and pushes back when an answer is vague. Answer honestly, then get a verdict with a stronger version of each answer.</p>
         <label class="x-f">One-line pitch<input id="gLine" placeholder="We help kirana stores reorder stock on WhatsApp."></label>
         <div class="lb-row"><button class="w-btn" type="button" id="gStart">Start the meeting</button></div></div>
       <div class="lb-out lb-chat" id="oGrill" aria-live="polite"><div class="lb-empty"><b>The meeting starts here.</b><span>5 questions · about 5 minutes</span></div></div>
@@ -2490,6 +2490,7 @@ html.ec-editing #toast{bottom:96px}
     <div class="lb-io">
       <form class="lb-form" id="fMarket"><h2>Market Size Check</h2><p class="s-p">Build your market bottom-up: who pays, how many there are, and how much they pay each year.</p>
         <label class="x-f">Who pays?<input name="who" value="Kirana stores in India"></label>
+        <label class="x-f">What you sell <span class="up-hint">(optional, helps the AI check)</span><input name="what" placeholder="e.g. WhatsApp reordering app, ₹500 a month"></label>
         <div class="x-2"><label class="x-f">How many exist<input name="n" type="number" min="0" value="1200000"></label><label class="x-f">Price per customer per year (₹)<input name="p" type="number" min="0" value="6000"></label></div>
         <div class="x-2"><label class="x-f">Share you can reach (%)<input name="r" type="number" min="0" max="100" value="25"></label><label class="x-f">Share you can win in 3 years (%)<input name="w" type="number" min="0" max="100" value="4"></label></div>
         <div class="lb-row"><button class="w-btn" type="submit">Size my market</button></div></form>
@@ -4745,9 +4746,33 @@ var AI=null, ready=false;
 function E(t){ return String(t==null?'':t).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
 function $(s){ return document.querySelector(s); }
 function setStatus(){ var s=$('#labStatus'); if(!s) return; s.classList.toggle('on',!!AI); s.classList.toggle('off',!AI);
-  s.querySelector('span').textContent = AI ? 'AI on · results are AI generated' : 'Quick-estimate mode · full AI runs on the published page'; }
+  s.querySelector('span').textContent = AI ? 'AI on · results are AI generated' : 'Quick-estimate mode · AI is switched off right now'; }
 setStatus();
-try{ if(window.claude && claude.use){ claude.use('sample').then(function(x){ AI=x||null; ready=true; setStatus(); }).catch(function(){ ready=true; setStatus(); }); } else { ready=true; } }catch(e){ ready=true; }
+var API=(window.ENTRECON_CFG&&window.ENTRECON_CFG.api?String(window.ENTRECON_CFG.api):'/api').replace(/\/$/,'');
+function post(path, body){ var h={'Content-Type':'application/json'}; try{ var t=localStorage.getItem('entrecon3-token'); if(t) h.Authorization='Bearer '+t; }catch(e){}
+  return fetch(API+'/ai/'+path,{method:'POST',headers:h,body:JSON.stringify(body)}).then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ if(!r.ok){ var e=new Error(j.error||'Something went wrong.'); e.code=j.code||(r.status===429?'rate_limited':'error'); throw e; } return j; }); }); }
+try{ if(window.ENTRECON_CFG){ fetch(API+'/ai/status').then(function(r){ return r.json(); }).then(function(j){ AI=j&&j.on?true:null; ready=true; setStatus(); if(AI) mkHook(); }).catch(function(){ ready=true; }); } else ready=true; }catch(e){ ready=true; }
+function aiFail(el, x, fallback){ if(x&&x.code==='off'){ AI=null; setStatus(); if(fallback){ fallback(); return; } } errBox(el, x&&x.message); }
+/* images for the AI: downscale to 1400px JPEG, base64 */
+function toB64(blob){ return new Promise(function(res){ var u=URL.createObjectURL(blob), im=new Image(); im.onload=function(){ var k=Math.min(1,1400/Math.max(im.width,im.height)), c=document.createElement('canvas'); c.width=Math.round(im.width*k); c.height=Math.round(im.height*k); c.getContext('2d').drawImage(im,0,0,c.width,c.height); URL.revokeObjectURL(u); res(c.toDataURL('image/jpeg',.72).split(',')[1]); }; im.onerror=function(){ URL.revokeObjectURL(u); res(null); }; im.src=u; }); }
+function b64s(list){ return Promise.all((list||[]).slice(0,6).map(toB64)).then(function(a){ var out=[], tot=0; a.forEach(function(d){ if(d && tot+d.length<1.5e6){ out.push(d); tot+=d.length; } }); return out; }); }
+/* "a few quick questions" step, shown when the input is too thin to judge */
+function renderAsk(el, r, go){ var h='<form class="lb-ask"><div class="lb-ask-h"><span class="lb-ask-k">Before I score this</span><p>'+E(r.intro||'A few quick answers will make this much more accurate.')+'</p></div>';
+  (r.questions||[]).forEach(function(q,i){ h+='<label class="lb-ask-q"><b>'+E(q.q)+'</b>'+(q.why?'<small>'+E(q.why)+'</small>':'')+'<textarea rows="2" name="a'+i+'" placeholder="'+E(q.example?'e.g. '+q.example:'Your answer')+'"></textarea></label>'; });
+  h+='<div class="lb-acts"><button type="submit" class="w-btn">Get my result</button><button type="button" class="lb-copy" data-skip="1">Skip, give me your best read</button></div><p class="lb-note">Answer what you can. Anything you leave blank is treated as unknown.</p></form>';
+  el.innerHTML=h; var f=el.querySelector('form'), qs=r.questions||[];
+  function collect(skip){ return qs.map(function(q,i){ return {q:q.q, a: skip?'':(f['a'+i].value||'').trim()}; }); }
+  f.addEventListener('submit', function(e){ e.preventDefault(); go(collect(false)); });
+  f.querySelector('[data-skip]').addEventListener('click', function(){ go(collect(true)); });
+  var first=f.querySelector('textarea'); if(first) first.focus({preventScroll:true}); }
+function confChip(r){ if(!r.confidence) return ''; var L={high:'High confidence',medium:'Medium confidence',low:'Low confidence: add more detail'}; return '<span class="lb-conf c-'+E(r.confidence)+'">'+L[r.confidence]+'</span>'; }
+function extras(r){ var h='';
+  if(r.missing&&r.missing.length) h+='<div class="lb-box"><h4>Add these to raise your score</h4><ul>'+li(r.missing)+'</ul></div>';
+  if(r.assumptions&&r.assumptions.length) h+='<div class="lb-box lb-asm"><h4>What I assumed</h4><ul>'+li(r.assumptions)+'</ul></div>';
+  return h? '<div class="lb-cols">'+h+'</div>' : ''; }
+function copyBtn(id){ return '<button type="button" class="lb-copy lb-cp" data-cp="'+id+'">Copy</button>'; }
+document.addEventListener('click', function(e){ var b=e.target.closest('[data-cp]'); if(!b) return; var t=document.getElementById(b.dataset.cp); if(!t) return;
+  (navigator.clipboard?navigator.clipboard.writeText(t.textContent):Promise.reject()).then(function(){ b.textContent='Copied'; setTimeout(function(){ b.textContent='Copy'; },1500); }, function(){}); });
 
 /* tabs + deep links */
 function openTool(k){ if(!document.querySelector('[data-labp="'+k+'"]')) k='pitch';
@@ -4759,7 +4784,6 @@ document.addEventListener('click', function(e){ var t=e.target.closest('.lb-tab'
 
 function loading(el){ el.innerHTML='<div class="lb-load" aria-label="Thinking"><i></i><i></i><i></i><i></i><i></i></div>'; }
 function parseJSON(t){ var a=t.indexOf('{'), b=t.lastIndexOf('}'); if(a<0||b<a) throw new Error('bad'); return JSON.parse(t.slice(a,b+1)); }
-function ask(prompt, images){ var o={modelTier:'default'}; if(images&&images.length) o.images=images; return AI(prompt,o).then(function(r){ return parseJSON(r.text); }); }
 function ring(v, col){ var c=2*Math.PI*52, d=Math.max(0,Math.min(100,v))/100*c;
   return '<div class="lb-ring"><svg viewBox="0 0 124 124"><circle class="tr" cx="62" cy="62" r="52"/><circle class="vl" cx="62" cy="62" r="52" stroke="'+col+'" style="stroke-dasharray:0 999" data-d="'+d.toFixed(1)+' 999"/></svg><b>'+Math.round(v)+'<small>/ 100</small></b></div>'; }
 function animate(el){ requestAnimationFrame(function(){ requestAnimationFrame(function(){
@@ -4870,10 +4894,12 @@ function pitchFallback(t){
     oneLiner:'', questions:['What happens to your numbers if your best channel dries up?','Why will customers still pay you once a big player copies this?','What exactly does this round get you to, and by when?'], quick:true };
 }
 function renderPitch(el, r){ try{ window.dispatchEvent(new CustomEvent('ec-lab',{detail:{tool:'Pitch Strength Score', score:r.score, note:r.verdict}})); }catch(e){}
-  var h='<div class="lb-top">'+ring(r.score, scol(r.score))+'<div class="lb-verdict"><span>'+(r.quick?'Quick estimate':'AI generated')+'</span><p>'+E(r.verdict)+'</p></div></div><div class="lb-bars">';
-  (r.dims||[]).forEach(function(d){ var v=Math.max(0,Math.min(10,+d.score||0)); h+='<div class="lb-bar"><span>'+E(d.name)+'</span><div class="lb-track"><div class="lb-fill" style="background:'+scol(v*10)+'" data-w="'+v*10+'%"></div></div><b>'+v+'/10</b>'+(d.note&&!r.quick?'<small>'+E(d.note)+'</small>':'')+'</div>'; });
+  var h='<div class="lb-top">'+ring(r.score, scol(r.score))+'<div class="lb-verdict"><span>'+(r.quick?'Quick estimate':'AI generated')+'</span><p>'+E(r.verdict)+'</p>'+confChip(r)+'</div></div><div class="lb-bars">';
+  (r.dims||[]).forEach(function(d){ var v=Math.max(0,Math.min(10,+d.score||0)); h+='<div class="lb-bar"><span>'+E(d.name)+'</span><div class="lb-track"><div class="lb-fill" style="background:'+scol(v*10)+'" data-w="'+v*10+'%"></div></div><b>'+v+'/10</b>'+(d.note&&!r.quick?'<small>'+E(d.note)+(d.fix&&v<8?' <em class="lb-fix">Fix: '+E(d.fix)+'</em>':'')+'</small>':'')+'</div>'; });
   h+='</div><div class="lb-cols"><div class="lb-box good"><h4>Working</h4><ul>'+li(r.strengths)+'</ul></div><div class="lb-box bad"><h4>Fix first</h4><ul>'+li(r.gaps)+'</ul></div></div>';
-  if(r.oneLiner) h+='<div class="lb-one"><h4>Sharper one-liner</h4><p id="oneL">'+E(r.oneLiner)+'</p></div>';
+  h+=extras(r);
+  if(r.oneLiner) h+='<div class="lb-one"><h4>Sharper one-liner '+copyBtn('oneL')+'</h4><p id="oneL">'+E(r.oneLiner)+'</p></div>';
+  if(r.rewrite) h+='<div class="lb-one lb-rw"><h4>Your pitch, rewritten '+copyBtn('rwP')+'</h4><p id="rwP">'+E(r.rewrite).replace(/\[add:([^\]]+)\]/g,'<mark>[add:$1]</mark>')+'</p><small>Uses only what you told us. Fill in the highlighted parts with your real numbers.</small></div>';
   h+='<div class="lb-box" style="margin-top:12px"><h4>Questions to expect</h4><ul>'+li(r.questions)+'</ul></div>';
   h+='<div class="lb-acts"><a class="w-btn" href="#/pitch">Apply to Rewrite the Pitch →</a><button type="button" class="lb-copy" data-grill="1">Practise in Grill Me</button></div>';
   if(r.quick) h+='<p class="lb-note">Quick estimate based on what your pitch mentions. The published page gives a full AI-generated read.</p>';
@@ -4884,8 +4910,10 @@ $('#fPitch').addEventListener('submit', function(e){ e.preventDefault(); var f=e
   if(!AI){ loading(el); setTimeout(function(){ renderPitch(el, pitchFallback(t)); }, 700); return; }
   t=t.slice(0,MAXCH);
   loading(el);
-  ask('You are a sharp, fair early-stage investor in India judging a founder pitch for Entrecon 3.0 "Rewrite the Pitch". Sector: '+f.sector.value+'. Stage: '+f.stage.value+'.\nPITCH (typed or extracted from their deck; slide images may also be attached):\n"""'+(t||'(see attached slide images)')+'"""\n\nScore the pitch. Be specific to this pitch, direct and constructive; no generic advice. Reply with ONLY a JSON object, no prose, in exactly this shape:\n{"score": integer 0-100, "verdict": "one sentence overall read", "dims": [{"name":"Problem","score":0-10,"note":"max 14 words"},{"name":"Solution",...},{"name":"Market",...},{"name":"Traction",...},{"name":"Team",...},{"name":"Ask",...}], "strengths": [3 short points], "gaps": [3 short, actionable fixes], "oneLiner": "a sharper one-sentence version of this pitch, under 25 words, using only facts in the pitch", "questions": [3 tough questions an investor would ask about THIS pitch]}', im)
-  .then(function(r){ renderPitch(el, r); }).catch(function(x){ if(x&&x.code==='not_granted'){ AI=null; setStatus(); renderPitch(el, pitchFallback(t)); } else errBox(el, x&&x.code==='rate_limited'?'Lots of founders are using the Lab right now. Try again in a minute.':''); });
+  var body={text:t, sector:f.sector.value, stage:f.stage.value};
+  b64s(im).then(function(ims){ body.images=ims; return post('pitch', Object.assign({mode:'first'}, body)); })
+  .then(function(r){ if(r.status==='questions'){ renderAsk(el, r, function(ans){ loading(el); post('pitch', Object.assign({mode:'final', answers:ans}, body)).then(function(r2){ renderPitch(el, r2); }, function(x){ aiFail(el,x,function(){ renderPitch(el, pitchFallback(t)); }); }); }); return; } renderPitch(el, r); })
+  .catch(function(x){ aiFail(el, x, function(){ renderPitch(el, pitchFallback(t)); }); });
 });
 
 /* ---------- 2. Idea originality ---------- */
@@ -4910,10 +4938,12 @@ function dupeFallback(t){ var L=t.toLowerCase(), m=null; CROWD.forEach(function(
     whitespace:['Go narrower: one city, one customer type, one painful job','Own a channel others ignore, like vernacular or WhatsApp','Win on a number incumbents can’t match: price, speed or trust'],
     question:'What can you do that the biggest player in this space can’t copy in six months?', quick:true }; }
 function renderDupe(el, r){ var v=Math.max(0,Math.min(100,+r.index||0)); try{ window.dispatchEvent(new CustomEvent('ec-lab',{detail:{tool:'Idea Originality Index', score:v, note:r.verdict||''}})); }catch(e){}
-  var h='<div class="lb-top">'+ring(v, v>=60?'#7BE0A0':v>=35?'#F2E94E':'#FF8A6A')+'<div class="lb-verdict"><span>Originality index · '+(r.quick?'quick estimate':'AI generated')+'</span><p>'+E(r.label)+'</p></div></div>';
+  var h='<div class="lb-top">'+ring(v, v>=60?'#7BE0A0':v>=35?'#F2E94E':'#FF8A6A')+'<div class="lb-verdict"><span>Originality index · '+(r.quick?'quick estimate':'AI generated')+'</span><p>'+E(r.label)+'</p>'+confChip(r)+'</div></div>';
   h+='<div class="lb-meter"><i data-l="'+v+'%" style="left:0"></i></div><div class="lb-scale"><span>Very crowded</span><span>Some room</span><span>Highly original</span></div>';
-  h+='<div class="lb-box" style="margin-top:22px"><h4>Who already does something close</h4><div class="lb-sim">'+(r.similar||[]).map(function(s){ return '<div><b>'+E(s.name)+'</b><span>'+E(s.note)+'</span></div>'; }).join('')+'</div></div>';
+  h+='<div class="lb-box" style="margin-top:22px"><h4>Who already does something close</h4><div class="lb-sim">'+(r.similar||[]).map(function(s){ return '<div><b>'+E(s.name)+(s.kind==='type'?' <small class="lb-kind">type of player</small>':'')+'</b><span>'+E(s.note)+'</span></div>'; }).join('')+'</div></div>';
   h+='<div class="lb-cols"><div class="lb-box bad"><h4>What makes it crowded</h4><ul>'+li(r.factors)+'</ul></div><div class="lb-box good"><h4>Where the white space is</h4><ul>'+li(r.whitespace)+'</ul></div></div>';
+  if(r.wedge) h+='<div class="lb-one"><h4>Where I would start</h4><p>'+E(r.wedge)+'</p></div>';
+  h+=extras(r);
   if(r.question) h+='<div class="lb-one"><h4>The question to answer</h4><p>'+E(r.question)+'</p></div>';
   h+='<div class="lb-acts"><a class="s-btn2" href="#/war-rooms">Take it to a War Room →</a><button type="button" class="lb-copy" data-to="pitch">Score the pitch next</button></div>';
   h+='<p class="lb-note">'+(r.quick?'Quick estimate from keywords. The published page gives a full AI-generated scan. ':'')+'Check every company name yourself before you rely on it.</p>';
@@ -4922,37 +4952,45 @@ $('#fDupe').addEventListener('submit', function(e){ e.preventDefault(); var f=e.
   var im=imgsFor('dupe'); if(t.length<25 && !im.length){ errBox(el,'Upload a document, or describe the idea in a sentence or two.'); return; } t=t.slice(0,MAXCH);
   loading(el);
   if(!AI){ setTimeout(function(){ renderDupe(el, dupeFallback(t)); }, 700); return; }
-  ask('You are a startup analyst who knows the Indian and global startup landscape well. Assess how original this idea is compared with what already exists. Sector: '+f.sector.value+'.\nIDEA (typed or extracted from a document; images may be attached):\n"""'+(t||'(see attached images)')+'"""\n\nRules: only name real companies you are confident exist and do something close; if unsure, describe the type of player instead (e.g. "Regional distributor apps"). Be honest; a crowded space is not a bad idea if there is a wedge.\nReply with ONLY a JSON object:\n{"index": integer 0-100 originality (100 = nobody does this, 0 = many funded players do exactly this), "label": "2-5 words", "similar": [up to 5 {"name":"...","note":"how it overlaps, max 14 words"}], "factors": [2-3 reasons the space is or isn\'t crowded], "whitespace": [3 specific differentiation angles for THIS idea], "question": "the one question this founder must answer"}', im)
-  .then(function(r){ renderDupe(el, r); }).catch(function(x){ if(x&&x.code==='not_granted'){ AI=null; setStatus(); renderDupe(el, dupeFallback(t)); } else errBox(el); });
+  var body={text:t, sector:f.sector.value};
+  b64s(im).then(function(ims){ body.images=ims; return post('dupe', Object.assign({mode:'first'}, body)); })
+  .then(function(r){ if(r.status==='questions'){ renderAsk(el, r, function(ans){ loading(el); post('dupe', Object.assign({mode:'final', answers:ans}, body)).then(function(r2){ renderDupe(el, r2); }, function(x){ aiFail(el,x,function(){ renderDupe(el, dupeFallback(t)); }); }); }); return; } renderDupe(el, r); })
+  .catch(function(x){ aiFail(el, x, function(){ renderDupe(el, dupeFallback(t)); }); });
 });
 
 /* ---------- 3. Grill me ---------- */
-var G={line:'',hist:[],n:0,busy:false};
+var G={line:'',hist:[],n:0,fu:0,turns:0,busy:false,last:''};
 var GQ=['Who exactly is your customer, and how do you know they’ll pay?','What do you have today that proves people want this: numbers, not opinions.','Who else is solving this, and why will you win?','How do you get your next 1,000 customers, and what does each one cost you?','How much are you raising, and what will be true when the money runs out?'];
-function bubble(who, txt){ var el=$('#oGrill'), d=document.createElement('div'); d.className='lb-msg '+(who==='vc'?'vc':'me'); var s=document.createElement('small'); s.textContent=who==='vc'?'Investor':'You'; d.appendChild(s); var p=document.createElement('span'); p.textContent=txt; d.appendChild(p); el.appendChild(d); el.scrollTop=el.scrollHeight; return p; }
-function gsys(){ return 'You are role-playing a tough but fair seed investor in India meeting a founder at Entrecon 3.0. Their one-line pitch: "'+G.line+'". Ask exactly ONE short, pointed question per turn (max 30 words), building on their previous answers and probing the weakest part. No compliments, no lists, no preamble. This is question '+(G.n+1)+' of 5.'; }
+function bubble(who, txt, tag){ var el=$('#oGrill'), d=document.createElement('div'); d.className='lb-msg '+(who==='vc'?'vc':'me'); var s=document.createElement('small'); s.textContent=who==='vc'?'Investor'+(tag?' · '+tag:''):'You'; d.appendChild(s); var p=document.createElement('span'); p.textContent=txt; d.appendChild(p); el.appendChild(d); el.scrollTop=el.scrollHeight; return p; }
 function vcTurn(){ G.busy=true; var p=bubble('vc','…');
-  if(!AI){ setTimeout(function(){ p.textContent=GQ[G.n]; G.busy=false; $('#gAns').focus(); }, 500); return; }
-  var msgs=[{role:'user',content:gsys()+'\n\nStart the meeting with your first question.'}];
-  G.hist.forEach(function(h){ msgs.push(h); }); if(G.hist.length){ msgs=[{role:'user',content:gsys()+'\n\nStart the meeting with your first question.'}].concat(G.hist); msgs[msgs.length-1]={role:'user',content:msgs[msgs.length-1].content+'\n\n[Ask question '+(G.n+1)+' of 5.]'}; }
-  AI(msgs,{cache:false,modelTier:'quick',onText:function(x){ p.textContent=x.text; }}).then(function(r){ p.textContent=r.text.trim(); G.hist.push({role:'assistant',content:r.text.trim()}); G.busy=false; $('#gAns').focus(); })
-  .catch(function(){ p.textContent=GQ[G.n]; G.hist.push({role:'assistant',content:GQ[G.n]}); G.busy=false; }); }
+  if(!AI){ setTimeout(function(){ G.n++; p.previousSibling.textContent='Investor · question '+G.n+' of 5'; p.textContent=GQ[G.n-1]; G.hist.push({role:'assistant',content:GQ[G.n-1]}); G.last='question'; G.busy=false; $('#gAns').focus(); }, 500); return; }
+  post('grill/turn',{line:G.line, hist:G.hist, n:G.n, followups:G.fu}).then(function(r){
+      if(r.kind==='question' && G.n>=5){ p.parentNode.remove(); verdict(); return; }
+      if(r.kind==='question') G.n++; else if(r.kind==='followup') G.fu++;
+      G.turns++; G.last=r.kind; p.previousSibling.textContent='Investor · '+(r.kind==='question'?'question '+G.n+' of 5':r.kind==='followup'?'follow-up':'clarifying');
+      p.textContent=r.say; G.hist.push({role:'assistant',content:r.say}); G.busy=false; $('#gAns').focus(); })
+  .catch(function(x){ if(x&&x.code==='off'){ AI=null; setStatus(); }
+      if(G.n>=5){ p.parentNode.remove(); verdict(); return; }
+      G.n++; p.previousSibling.textContent='Investor · question '+G.n+' of 5'; p.textContent=GQ[G.n-1]; G.hist.push({role:'assistant',content:GQ[G.n-1]}); G.last='question'; G.busy=false; }); }
 function verdict(){ G.busy=true; var el=$('#oGrill'), box=document.createElement('div'); box.className='lb-box'; box.style.marginTop='6px'; box.innerHTML='<h4>Verdict</h4><p style="margin:0;color:#C9C9D4">Thinking…</p>'; el.appendChild(box); el.scrollTop=el.scrollHeight; $('#gForm').hidden=true;
-  var done=function(o){ var v=Math.max(0,Math.min(10,+o.score||0)); try{ window.dispatchEvent(new CustomEvent('ec-lab',{detail:{tool:'Grill Me', score:v, max:10, note:o.decision||''}})); }catch(e){} box.innerHTML='<div class="lb-top">'+ring(v*10, scol(v*10))+'<div class="lb-verdict"><span>Would they take a second meeting?</span><p>'+E(o.decision)+'</p></div></div><div class="lb-cols"><div class="lb-box good"><h4>Landed</h4><ul>'+li(o.strong)+'</ul></div><div class="lb-box bad"><h4>Work on</h4><ul>'+li(o.weak)+'</ul></div></div><div class="lb-acts"><button type="button" class="lb-copy" id="gAgain">Run it again</button><a class="w-btn" href="#/pass" data-act="pickTier" data-v="founder">Book real investor 1-on-1s →</a></div>'; animate(box); G.busy=false; el.scrollTop=el.scrollHeight; };
-  if(!AI){ var answers=G.hist.filter(function(h){return h.role==='user';}).map(function(h){return h.content;}), avg=answers.reduce(function(a,b){return a+b.length;},0)/Math.max(1,answers.length), numsN=answers.join(' ').match(/\d/g)||[];
+  var done=function(o){ var v=Math.max(0,Math.min(10,+o.score||0)); try{ window.dispatchEvent(new CustomEvent('ec-lab',{detail:{tool:'Grill Me', score:v, max:10, note:o.decision||''}})); }catch(e){}
+    var rev=(o.answers||[]).length ? '<div class="lb-box lb-rev"><h4>Answer by answer</h4>'+o.answers.map(function(a,i){ return '<details'+(i===0?' open':'')+'><summary><i class="r-'+E(a.rating)+'">'+E(a.rating==='strong'?'Strong':a.rating==='weak'?'Weak':'OK')+'</i>'+E(a.q)+'</summary><p>'+E(a.why)+'</p><div class="lb-better"><small>A stronger answer</small><p>'+E(a.better).replace(/\[add:([^\]]+)\]/g,'<mark>[add:$1]</mark>')+'</p></div></details>'; }).join('')+'</div>' : '';
+    box.innerHTML='<div class="lb-top">'+ring(v*10, scol(v*10))+'<div class="lb-verdict"><span>Would they take a second meeting?'+(o.quick?' · quick estimate':' · AI generated')+'</span><p>'+E(o.decision)+'</p></div></div><div class="lb-cols"><div class="lb-box good"><h4>Landed</h4><ul>'+li(o.strong)+'</ul></div><div class="lb-box bad"><h4>Work on</h4><ul>'+li(o.weak)+'</ul></div></div>'+rev+'<div class="lb-acts"><button type="button" class="lb-copy" id="gAgain">Run it again</button><a class="w-btn" href="#/pass" data-act="pickTier" data-v="founder">Book real investor 1-on-1s →</a></div>'; animate(box); G.busy=false; el.scrollTop=el.scrollHeight; };
+  var quick=function(){ var answers=G.hist.filter(function(h){return h.role==='user';}).map(function(h){return h.content;}), avg=answers.reduce(function(a,b){return a+b.length;},0)/Math.max(1,answers.length), numsN=answers.join(' ').match(/\d/g)||[];
     var s=Math.max(3,Math.min(8,Math.round(3+avg/90+Math.min(3,numsN.length/6))));
-    setTimeout(function(){ done({score:s, decision:s>=7?'Probably yes. You answered with specifics.':s>=5?'Maybe. Some answers were too vague.':'Not yet. Investors need more specifics.', strong:['You got through all five questions'].concat(numsN.length>5?['You used numbers to back your answers']:[]), weak:[avg<120?'Give longer, more specific answers':'Lead with the answer, then the detail', numsN.length<6?'Back claims with numbers':'Tie numbers to what they prove'], quick:true}); }, 600); return; }
-  var tr=G.hist.map(function(h){ return (h.role==='assistant'?'Investor: ':'Founder: ')+h.content; }).join('\n');
-  ask('You were a seed investor in India in this mock meeting. Founder\'s one-liner: "'+G.line+'".\nTRANSCRIPT:\n'+tr+'\n\nJudge the founder\'s answers honestly. Reply with ONLY JSON: {"score": integer 0-10 (likelihood of a second meeting), "decision": "one sentence verdict", "strong": [2 specific things that landed], "weak": [2-3 specific things to fix, actionable]}').then(done).catch(function(){ done({score:5,decision:'We couldn’t get a verdict this time.',strong:['You finished the meeting'],weak:['Try again in a minute']}); });
+    done({score:s, decision:s>=7?'Probably yes. You answered with specifics.':s>=5?'Maybe. Some answers were too vague.':'Not yet. Investors need more specifics.', strong:['You got through all five questions'].concat(numsN.length>5?['You used numbers to back your answers']:[]), weak:[avg<120?'Give longer, more specific answers':'Lead with the answer, then the detail', numsN.length<6?'Back claims with numbers':'Tie numbers to what they prove'], quick:true}); };
+  if(!AI){ setTimeout(quick, 600); return; }
+  post('grill/verdict',{line:G.line, hist:G.hist}).then(done).catch(function(){ quick(); });
 }
 function gStart(){ var l=$('#gLine').value.trim(); if(l.length<10){ $('#gLine').focus(); $('#gLine').placeholder='Add a one-line pitch first'; return; }
-  G={line:l,hist:[],n:0,busy:false}; $('#oGrill').innerHTML=''; $('#gForm').hidden=false; $('#gAns').value=''; vcTurn(); }
+  G={line:l,hist:[],n:0,fu:0,turns:0,busy:false,last:''}; $('#oGrill').innerHTML=''; $('#gForm').hidden=false; $('#gAns').value=''; vcTurn(); }
 $('#gStart').addEventListener('click', gStart);
 document.addEventListener('click', function(e){ if(e.target.id==='gAgain') gStart();
   if(e.target.dataset && e.target.dataset.grill){ var o=$('#oneL'); $('#gLine').value=o?o.textContent:''; openTool('grill'); window.scrollTo({top:$('.lb-tabs').getBoundingClientRect().top+scrollY-100,behavior:'smooth'}); }
   if(e.target.dataset && e.target.dataset.to){ openTool(e.target.dataset.to); } });
 $('#gForm').addEventListener('submit', function(e){ e.preventDefault(); if(G.busy) return; var a=$('#gAns').value.trim(); if(!a) return;
-  bubble('me',a); G.hist.push({role:'user',content:a}); $('#gAns').value=''; G.n++; if(G.n>=5) verdict(); else vcTurn(); });
+  bubble('me',a); G.hist.push({role:'user',content:a}); $('#gAns').value='';
+  if(G.turns>=9 || (G.n>=5 && (!AI || G.last==='followup' || G.fu>=3))) verdict(); else vcTurn(); });
 $('#gAns').addEventListener('keydown', function(e){ if(e.key==='Enter' && !e.shiftKey){ e.preventDefault(); $('#gForm').requestSubmit(); } });
 
 /* ---------- 4. Market size ---------- */
@@ -4963,7 +5001,16 @@ function market(){ var f=$('#fMarket'), n=+f.n.value||0, p=+f.p.value||0, r=Math
   el.innerHTML='<div class="lb-mk"><svg viewBox="0 0 260 260" aria-hidden="true"><circle cx="130" cy="130" r="'+R(tam)+'" fill="rgba(242,233,78,.08)" stroke="rgba(242,233,78,.4)"/><circle cx="130" cy="'+(130+R(tam)-R(sam))+'" r="'+R(sam)+'" fill="rgba(242,233,78,.16)" stroke="rgba(242,233,78,.6)"/><circle cx="130" cy="'+(130+R(tam)-R(som))+'" r="'+R(som)+'" fill="#F2E94E"/></svg>'+
     '<div class="lb-mk-l"><div><span>TAM · every '+E(f.who.value||'customer')+'</span><b>'+cr(tam)+'</b></div><div><span>SAM · the '+Math.round(r*100)+'% you can reach</span><b>'+cr(sam)+'</b></div><div><span>SOM · what you can win in 3 years</span><b>'+cr(som)+'</b></div></div>'+warn+
     '<p class="lb-note">'+n.toLocaleString('en-IN')+' customers × ₹'+p.toLocaleString('en-IN')+' a year. Put this bottom-up maths in your deck, not a top-down industry figure.</p></div>'; }
-$('#fMarket').addEventListener('submit', function(e){ e.preventDefault(); market(); }); market();
+$('#fMarket').addEventListener('submit', function(e){ e.preventDefault(); market(); mkHook(); }); market();
+function mkHook(){ var el=$('#oMarket'); if(!AI || !el.querySelector('.lb-mk') || el.querySelector('#mkAi,.lb-mkai')) return; var b=document.createElement('div'); b.className='lb-acts'; b.innerHTML='<button type="button" class="w-btn" id="mkAi">Check my numbers with AI</button>'; el.querySelector('.lb-mk').appendChild(b); }
+function renderMk(box, r){ var L={defensible:'Defensible',stretch:'A stretch',unrealistic:'Unrealistic'}, F={customers:'How many exist',price:'Price per year',reach:'Share you can reach',win:'Share you can win'};
+  box.innerHTML='<div class="lb-box lb-mkc"><h4>Investor check · AI generated '+confChip(r)+'</h4><p class="lb-mk-v"><i class="r-'+E(r.rating)+'">'+L[r.rating]+'</i>'+E(r.verdict)+'</p>'+(r.checks||[]).map(function(c){ return '<div class="lb-chk"><b>'+E(F[c.field]||c.field)+' <i class="r-'+E(c.rating)+'">'+L[c.rating]+'</i></b><span>'+E(c.comment)+(c.range?' <em>Rough range: '+E(c.range)+'</em>':'')+'</span></div>'; }).join('')+'</div>'+
+    '<div class="lb-cols"><div class="lb-box"><h4>How to verify</h4><ul>'+li(r.verify)+'</ul></div><div class="lb-box"><h4>Questions investors will ask</h4><ul>'+li(r.investorQs)+'</ul></div></div>'+extras(r)+'<p class="lb-note">AI generated. Treat any ranges as rough and check them against real data before they go in your deck.</p>'; }
+document.addEventListener('click', function(e){ if(!e.target.closest('#mkAi')) return; var f=$('#fMarket'), box=document.createElement('div'); box.className='lb-mkai'; e.target.closest('.lb-acts').replaceWith(box); loading(box);
+  var body={who:f.who.value, what:(f.what?f.what.value:''), n:+f.n.value||0, p:+f.p.value||0, r:+f.r.value||0, w:+f.w.value||0};
+  post('market', Object.assign({mode:'first'}, body)).then(function(r){ if(r.status==='questions'){ renderAsk(box, r, function(ans){ loading(box); post('market', Object.assign({mode:'final', answers:ans}, body)).then(function(r2){ renderMk(box, r2); }, function(x){ errBox(box, x&&x.message); }); }); return; } renderMk(box, r); })
+  .catch(function(x){ errBox(box, x&&x.message); }); });
+setTimeout(mkHook, 1500);
 
 /* ---------- 5. Path ---------- */
 function path(){ var f=$('#fPath'), role=f.role.value, trk=f.trk.value, goal=f.goal.value;
@@ -5046,7 +5093,7 @@ var fab=$('#gdFab'), bub=$('#gdBub'), btxt=$('#gdBubTxt'), bact=$('#gdBubAct'), 
 var RM=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 var S={tips:true,greeted:false,seen:{}}; try{ var x=JSON.parse(localStorage.getItem('jackie')||'{}'); for(var k in x) S[k]=x[k]; }catch(e){}
 function save(){ try{ localStorage.setItem('jackie', JSON.stringify(S)); }catch(e){} }
-var AI=null; try{ if(window.claude&&claude.use) claude.use('sample').then(function(a){ AI=a||null; }).catch(function(){}); }catch(e){}
+var AI=null, AIAPI=(window.ENTRECON_CFG&&window.ENTRECON_CFG.api?String(window.ENTRECON_CFG.api):'/api').replace(/\/$/,''); try{ if(window.ENTRECON_CFG) fetch(AIAPI+'/ai/status').then(function(r){ return r.json(); }).then(function(j){ AI=j&&j.on?true:null; }).catch(function(){}); }catch(e){}
 var hist=[], flow=null, ans={}, tour=-1, typingTimer=null, seenThisVisit={};
 tipsBtn.setAttribute('aria-pressed',String(S.tips)); tipsBtn.textContent=S.tips?'Tips on':'Tips off';
 
@@ -5135,12 +5182,10 @@ var FACTS='Entrecon 3.0 "The Rewrite": Friday 12 March 2027, IIM Lucknow EIC, No
 function ask(q){ if(panel.hidden) openPanel(); msg('u',q); setChips([]); hist.push({role:'user',content:q}); hist=hist.slice(-10);
   if(!AI){ var r=local(q); msg('b',r.t).then(function(){ setChips(acts(r.a).concat([['Help my startup',function(){startup();}]])); }); return; }
   var t=typing();
-  var sys='You are '+NAME+', the friendly, upbeat anime guide on the Entrecon 3.0 website, talking with visitors and startup founders in India. Reply in under 70 words, warm and specific, plain text, no lists unless asked, use ₹. Use ONLY these facts; if something is not covered, say the team will confirm and suggest contacting them. If the user describes their startup, give one sharp, specific tip for it and recommend a pass and one Founder Lab tool. Never claim you sent emails or booked anything. Never mention what AI model you are. After the reply, on a new final line write ACTIONS: followed by up to 3 comma-separated ids from: pass-founder, pass-explorer, pass-student, pass-allaccess, pass-investor, circle, lab-pitch, lab-originality, lab-grill, agenda, tour, partners, contact, pitch, warroom, venue.\nFACTS: '+FACTS;
-  var msgs=[{role:'user',content:sys+'\n\nConversation starts now.'},{role:'assistant',content:'Understood. Hi! How can I help?'}].concat(hist);
-  AI(msgs,{cache:false,modelTier:'quick'}).then(function(r){ t.remove(); var txt=(r.text||'').trim(), am=txt.match(/ACTIONS:\s*([^\n]*)$/i), keys=am?am[1].split(',').map(function(s){return s.trim().toLowerCase();}):[];
-      txt=txt.replace(/\n?ACTIONS:[^\n]*$/i,'').trim(); hist.push({role:'assistant',content:txt});
-      msg('b',txt,'AI generated').then(function(){ setChips(acts(keys).concat([['Help my startup',function(){startup();}]])); }); })
-    .catch(function(e){ t.remove(); if(e&&e.code==='not_granted') AI=null; var r=local(q); msg('b',r.t).then(function(){ setChips(acts(r.a)); }); });
+  fetch(AIAPI+'/ai/jackie',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({hist:hist})}).then(function(r){ return r.json().then(function(j){ if(!r.ok){ var e=new Error(j.error||'error'); e.code=j.code; throw e; } return j; }); })
+    .then(function(r){ t.remove(); var txt=String(r.reply||'').trim(); if(!txt) throw new Error('empty'); hist.push({role:'assistant',content:txt});
+      msg('b',txt,'AI generated').then(function(){ setChips(r.asking ? acts(r.actions||[]) : acts(r.actions||[]).concat([['Help my startup',function(){startup();}]])); if(r.asking) inp.focus(); }); })
+    .catch(function(e){ t.remove(); if(e&&e.code==='off') AI=null; var r=local(q); msg('b',r.t).then(function(){ setChips(acts(r.a)); }); });
 }
 $('#gdForm').addEventListener('submit', function(e){ e.preventDefault(); var q=inp.value.trim(); if(!q) return; inp.value=''; ask(q); });
 
@@ -5243,5 +5288,6 @@ document.querySelectorAll('a[href*="youtube.com/watch"]').forEach(function(a){ a
 function hashPol(){var m=/^#\/?(terms|privacy|refunds)$/.exec(location.hash);if(!m)return;location.hash='#/policies';setTimeout(function(){var t=document.querySelector('.x-ptab[data-pol="'+m[1]+'"]');if(t)t.click();},60);}
 window.addEventListener('hashchange',hashPol);hashPol();})();</script><link rel="stylesheet" href="wg-bento.css" id="wg-bento">
 <link rel="stylesheet" href="lab-home.css" id="lab-home">
+<link rel="stylesheet" href="lab-ai.css" id="lab-ai">
 </body>
 </html>

@@ -181,6 +181,7 @@ router.get('/settings', h(async (req, res) => {
     email: { configured: !!C.smtp.url, from: C.smtp.from }, sms: { configured: !!C.sms.msg91Key },
     admins: (await all('SELECT email, name FROM users WHERE is_admin ORDER BY email')), staff: (await all('SELECT email, name FROM users WHERE is_staff AND NOT is_admin ORDER BY email')),
     publicUrl: C.publicUrl, storage: C.fileStorage,
+    ai: await (async () => { const d = new Date().toISOString().slice(0, 10); const rows = await all(`SELECT name, value FROM counters WHERE name LIKE $1`, ['ai:' + d + '%']); const by = {}; rows.forEach((r) => { by[r.name.replace('ai:' + d, '').replace(/^:/, '') || 'total'] = +r.value; }); return { on: !!C.ai.key, model: C.ai.model, quick: C.ai.quick, cap: C.ai.dailyCap, today: by }; })(),
     login: await (async () => { const L = await adminLogin(); return { id: L.id, source: L.source }; })(),
   });
 }));

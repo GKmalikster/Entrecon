@@ -78,6 +78,7 @@ app.use('/api/me', require('./routes/me'));
 app.use('/api/files', require('./routes/files'));
 app.use('/api/admin', require('./routes/admin'));
 app.use('/api/admin', require('./routes/console'));
+app.use('/api/ai', require('./routes/ai'));
 app.use('/api', require('./routes/site'));
 app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
 

@@ -28,6 +28,8 @@ const C = {
     // Without keys the server runs payments in test mode: the browser shows a simulator and the server records the result.
   },
   google: { clientId: process.env.GOOGLE_CLIENT_ID || '' },
+  // Founder Lab and Jackie. Without a key the site uses its built-in quick estimates.
+  ai: { key: process.env.ANTHROPIC_API_KEY || '', model: process.env.AI_MODEL || 'claude-sonnet-5-5', quick: process.env.AI_MODEL_QUICK || 'claude-haiku-5-5', dailyCap: parseInt(process.env.AI_DAILY_CAP, 10) || 1500 },
   smtp: { url: process.env.SMTP_URL || '', from: process.env.MAIL_FROM || 'Entrecon <hello@entrecon.in>' },
   sms: { msg91Key: process.env.MSG91_AUTH_KEY || '', msg91Template: process.env.MSG91_OTP_TEMPLATE_ID || '' },
   // Decks: on disk by default; inside the database on Vercel (no disk there, 4.5 MB request limit).
